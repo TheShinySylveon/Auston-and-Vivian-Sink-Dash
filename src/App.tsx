@@ -35,6 +35,10 @@ const INITIAL_HUD: HudSnapshot = {
   faucetRunning: false,
   snackCooldown: 0,
   dashCooldown: 0,
+  narutoMode: true,
+  narutoCooldown: 0,
+  narutoActive: false,
+  narutoThought: 'Believe it!',
   contextAction: 'none',
   contextLabel: '',
   calloutText: '',
@@ -44,6 +48,7 @@ const INITIAL_HUD: HudSnapshot = {
   sinkScreenPos: { x: 50, y: 20, visible: false },
   rugScreenPos: { x: 75, y: 70, visible: false },
   computerScreenPos: { x: 18, y: 72, visible: false },
+  narutoScreenPos: { x: 52, y: 66, visible: false },
 };
 
 interface ViewportMetrics {
@@ -88,6 +93,7 @@ export default function App() {
 
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
   const [selectedMode, setSelectedMode] = useState<GameMode>('shift');
+  const [narutoMode, setNarutoMode] = useState(true);
   const [muted, setMuted] = useState(false);
   const [musicEnabled, setMusicEnabled] = useState(true);
   const [cameraPreset, setCameraPreset] = useState<CameraPreset>('kitchen');
@@ -197,15 +203,23 @@ export default function App() {
     }
   }, [requestLandscapeLock]);
 
+  const handleToggleNarutoMode = useCallback(() => {
+    setNarutoMode((prev) => {
+      const next = !prev;
+      engineRef.current?.setNarutoMode(next);
+      return next;
+    });
+  }, []);
+
   const handleStart = useCallback(
     (mode: GameMode) => {
       setSelectedMode(mode);
       if (viewport.isTouchDevice || viewport.isPhoneSized) {
         void requestLandscapeLock();
       }
-      engineRef.current?.startGame(mode);
+      engineRef.current?.startGame(mode, narutoMode);
     },
-    [viewport.isTouchDevice, viewport.isPhoneSized, requestLandscapeLock]
+    [viewport.isTouchDevice, viewport.isPhoneSized, requestLandscapeLock, narutoMode]
   );
 
   const handleToggleMute = useCallback(() => {
@@ -247,6 +261,10 @@ export default function App() {
 
   const handleDash = useCallback(() => {
     engineRef.current?.triggerDash();
+  }, []);
+
+  const handleCallNaruto = useCallback(() => {
+    engineRef.current?.triggerNarutoAssist();
   }, []);
 
   const handleMoveInput = useCallback((x: number, y: number) => {
@@ -297,6 +315,7 @@ export default function App() {
         onPrimaryAction={handlePrimaryAction}
         onTossSnack={handleTossSnack}
         onDash={handleDash}
+        onCallNaruto={handleCallNaruto}
         onCycleCamera={handleCycleCamera}
         onToggleFullscreen={handleToggleFullscreen}
         onToggleMute={handleToggleMute}
@@ -308,8 +327,10 @@ export default function App() {
       <TitleModal
         hud={hud}
         selectedMode={selectedMode}
+        narutoMode={narutoMode}
         isCompactLandscape={isCompactLandscape}
         onSelectMode={setSelectedMode}
+        onToggleNarutoMode={handleToggleNarutoMode}
         onStart={handleStart}
         onResume={handleTogglePause}
         onReturnToTitle={handleReturnToTitle}

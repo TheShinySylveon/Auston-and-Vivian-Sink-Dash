@@ -588,3 +588,153 @@ export function createMonitorScreenTexture(maxAnisotropy: number): THREE.CanvasT
   return finalizeTexture(canvas, maxAnisotropy, 1, 1, true);
 }
 
+/**
+ * Hand-painted stylized face texture for Naruto:
+ * warm sunlit skin tone, iconic 3 whisker marks on each cheek, energetic cheek warmth.
+ */
+export function createNarutoFaceTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(512, 512);
+  const skinGrad = ctx.createLinearGradient(0, 0, 0, 512);
+  skinGrad.addColorStop(0, '#f7cda5');
+  skinGrad.addColorStop(0.55, '#f5c599');
+  skinGrad.addColorStop(1, '#e8b384');
+  ctx.fillStyle = skinGrad;
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Subtle rosy anime cheek tint
+  for (const cx of [190, 322]) {
+    const blush = ctx.createRadialGradient(cx, 286, 6, cx, 286, 36);
+    blush.addColorStop(0, 'rgba(235, 130, 108, 0.34)');
+    blush.addColorStop(1, 'rgba(235, 130, 108, 0)');
+    ctx.fillStyle = blush;
+    ctx.beginPath();
+    ctx.arc(cx, 286, 36, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Iconic 3 dark whisker marks on each cheek!
+  ctx.strokeStyle = '#3a2216';
+  ctx.lineWidth = 4.5;
+  ctx.lineCap = 'round';
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 3; i++) {
+      const yBase = 276 + i * 16;
+      const xInner = 256 + side * 46;
+      const xOuter = 256 + side * 86;
+      const yTilt = (i - 1) * 5;
+      ctx.beginPath();
+      ctx.moveTo(xInner, yBase);
+      ctx.quadraticCurveTo(
+        (xInner + xOuter) * 0.5,
+        yBase + yTilt * 0.4 - 2,
+        xOuter,
+        yBase + yTilt
+      );
+      ctx.stroke();
+    }
+  }
+
+  // Expressive golden-blonde eyebrows
+  ctx.strokeStyle = '#c49118';
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.moveTo(192, 212);
+  ctx.lineTo(234, 224);
+  ctx.moveTo(320, 212);
+  ctx.lineTo(278, 224);
+  ctx.stroke();
+
+  return finalizeTexture(canvas, maxAnisotropy, 1, 1, true);
+}
+
+/**
+ * Brushed metal Konoha forehead protector plate with etched Hidden Leaf spiral emblem & rivets.
+ */
+export function createHeadbandPlateTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(256, 128);
+  const grad = ctx.createLinearGradient(0, 0, 256, 128);
+  grad.addColorStop(0, '#cfd8e3');
+  grad.addColorStop(0.5, '#eef4fa');
+  grad.addColorStop(1, '#aeb8c4');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 256, 128);
+
+  // Subtle horizontal brushed steel streaks
+  ctx.fillStyle = 'rgba(255,255,255,0.22)';
+  for (let y = 0; y < 128; y += 5) {
+    ctx.fillRect(0, y, 256, 1.5);
+  }
+
+  // Border frame
+  ctx.strokeStyle = '#5d6875';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(4, 4, 248, 120);
+
+  // 6 corner rivets (3 left, 3 right)
+  ctx.fillStyle = '#4f5a66';
+  for (const rx of [22, 234]) {
+    for (const ry of [28, 64, 100]) {
+      ctx.beginPath();
+      ctx.arc(rx, ry, 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Iconic Hidden Leaf spiral-leaf emblem centered
+  ctx.strokeStyle = '#242b33';
+  ctx.lineWidth = 6;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  // Spiral core
+  for (let t = 0; t <= Math.PI * 3.1; t += 0.12) {
+    const r = 4 + t * 2.8;
+    const x = 128 + Math.cos(t - 0.5) * r;
+    const y = 66 + Math.sin(t - 0.5) * r;
+    if (t === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+
+  // Leaf stem tail & triangle tip
+  ctx.beginPath();
+  ctx.moveTo(96, 84);
+  ctx.lineTo(74, 94);
+  ctx.moveTo(156, 48);
+  ctx.lineTo(176, 36);
+  ctx.lineTo(164, 62);
+  ctx.stroke();
+
+  return finalizeTexture(canvas, maxAnisotropy, 1, 1, true);
+}
+
+/**
+ * Red Uzumaki clan swirl patch for the back of Naruto's orange-and-black ninja jacket.
+ */
+export function createUzumakiSwirlTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(256, 256);
+  ctx.fillStyle = '#f26b1d';
+  ctx.fillRect(0, 0, 256, 256);
+
+  // White circle backing
+  ctx.fillStyle = '#f8f4ec';
+  ctx.beginPath();
+  ctx.arc(128, 128, 96, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Crimson Uzumaki spiral
+  ctx.strokeStyle = '#d92626';
+  ctx.lineWidth = 14;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  for (let t = 0; t <= Math.PI * 4.5; t += 0.1) {
+    const r = 6 + t * 5.2;
+    const x = 128 + Math.cos(t) * r;
+    const y = 128 + Math.sin(t) * r;
+    if (t === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+
+  return finalizeTexture(canvas, maxAnisotropy, 1, 1, true);
+}

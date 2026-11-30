@@ -7,6 +7,7 @@ import {
   Droplets,
   Eye,
   EyeOff,
+  Flame,
   Hand,
   Maximize2,
   Minimize2,
@@ -34,6 +35,7 @@ interface GameHUDProps {
   onPrimaryAction: () => void;
   onTossSnack: () => void;
   onDash: () => void;
+  onCallNaruto: () => void;
   onCycleCamera: () => void;
   onToggleFullscreen: () => void;
   onToggleMute: () => void;
@@ -67,6 +69,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   onPrimaryAction,
   onTossSnack,
   onDash,
+  onCallNaruto,
   onCycleCamera,
   onToggleFullscreen,
   onToggleMute,
@@ -200,6 +203,28 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                 )}
               </div>
             )}
+
+          {/* Naruto Ninja Speech Bubble */}
+          {hud.narutoMode && hud.narutoScreenPos.visible && hud.narutoThought && (
+            <div
+              className="absolute -translate-x-1/2 -translate-y-full transition-transform duration-75"
+              style={{
+                left: `${Math.min(86, Math.max(14, hud.narutoScreenPos.x))}%`,
+                top: `${Math.min(tagTopMax, Math.max(tagTopMin, hud.narutoScreenPos.y))}%`,
+              }}
+            >
+              <div
+                className={`flex items-center gap-1 rounded-lg font-bold shadow-md border whitespace-nowrap ${tagClass} ${
+                  hud.narutoActive
+                    ? 'bg-orange-500 text-slate-950 border-amber-200'
+                    : 'bg-[#211812]/90 text-orange-300 border-orange-400/40'
+                }`}
+              >
+                <Flame className="w-3 h-3 shrink-0" />
+                <span>Naruto: {hud.narutoThought}</span>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -418,6 +443,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           onPrimaryAction={onPrimaryAction}
           onTossSnack={onTossSnack}
           onDash={onDash}
+          onCallNaruto={onCallNaruto}
         />
       ) : (
         <div className="pointer-events-auto fixed bottom-4 left-1/2 z-20 -translate-x-1/2 flex flex-col items-center max-w-[min(920px,95vw)]">
@@ -500,6 +526,30 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                   />
                 )}
               </button>
+
+              {/* Naruto Shadow Clone Assist */}
+              {hud.narutoMode && (
+                <button
+                  type="button"
+                  onClick={onCallNaruto}
+                  disabled={hud.narutoCooldown > 0}
+                  className={`relative overflow-hidden flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-semibold transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-amber-300 ${
+                    hud.narutoCooldown <= 0
+                      ? 'bg-orange-500 text-slate-950 hover:bg-orange-400'
+                      : 'bg-white/8 text-[#9b9186] cursor-not-allowed'
+                  }`}
+                >
+                  <Flame className="h-4 w-4 shrink-0" />
+                  <span>Naruto</span>
+                  <span className="font-mono-num text-[11px] opacity-75">[R]</span>
+                  {hud.narutoCooldown > 0 && (
+                    <div
+                      className="absolute bottom-0 left-0 h-1 bg-orange-400"
+                      style={{ width: `${Math.round((1 - hud.narutoCooldown) * 100)}%` }}
+                    />
+                  )}
+                </button>
+              )}
 
               <div className="hidden md:block h-6 w-px bg-white/12" aria-hidden="true" />
 

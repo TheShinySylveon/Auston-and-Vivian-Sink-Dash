@@ -647,6 +647,109 @@ export class SoundManager {
     });
   }
 
+  /**
+   * Classic anime Shadow Clone smoke-bomb "POOF!" (bamboo clack + puff burst + taiko thump).
+   */
+  public playNinjaPoof(): void {
+    if (this.muted || !this.ctx || !this.sfxGain) return;
+    const now = this.ctx.currentTime;
+
+    // Low taiko pop
+    const thump = this.ctx.createOscillator();
+    const thumpGain = this.ctx.createGain();
+    thump.type = 'sine';
+    thump.frequency.setValueAtTime(210, now);
+    thump.frequency.exponentialRampToValueAtTime(52, now + 0.14);
+    thumpGain.gain.setValueAtTime(0.2, now);
+    thumpGain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    thump.connect(thumpGain);
+    thumpGain.connect(this.sfxGain);
+    thump.start(now);
+    thump.stop(now + 0.17);
+
+    // Filtered smoke-cloud burst
+    if (this.noiseBuffer) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const filt = this.ctx.createBiquadFilter();
+      filt.type = 'bandpass';
+      filt.frequency.setValueAtTime(1400, now);
+      filt.frequency.exponentialRampToValueAtTime(380, now + 0.24);
+      filt.Q.value = 0.8;
+
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(0.18, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+
+      src.connect(filt);
+      filt.connect(gain);
+      gain.connect(this.sfxGain);
+      src.start(now, Math.random() * 0.4, 0.28);
+    }
+  }
+
+  /**
+   * Swirling chakra hum & wind whoosh for Naruto's Rasengan puddle-dry!
+   */
+  public playRasengan(): void {
+    if (this.muted || !this.ctx || !this.sfxGain) return;
+    const now = this.ctx.currentTime;
+
+    const oscA = this.ctx.createOscillator();
+    const oscB = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    oscA.type = 'sine';
+    oscB.type = 'triangle';
+    oscA.frequency.setValueAtTime(320, now);
+    oscA.frequency.exponentialRampToValueAtTime(860, now + 0.28);
+    oscB.frequency.setValueAtTime(480, now);
+    oscB.frequency.exponentialRampToValueAtTime(1290, now + 0.28);
+
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.11, now + 0.05);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+
+    oscA.connect(gain);
+    oscB.connect(gain);
+    gain.connect(this.sfxGain);
+    oscA.start(now);
+    oscB.start(now);
+    oscA.stop(now + 0.38);
+    oscB.stop(now + 0.38);
+  }
+
+  /**
+   * Energetic ninja pentatonic shamisen sting when Naruto launches into a Naruto-run!
+   */
+  public playNarutoDash(): void {
+    if (this.muted || !this.ctx || !this.sfxGain) return;
+    const now = this.ctx.currentTime;
+    // Japanese minor pentatonic pluck (D5 - F5 - G5 - A5 - D6)
+    const notes = [587.33, 698.46, 783.99, 880.0, 1174.66];
+    notes.forEach((freq, idx) => {
+      if (!this.ctx || !this.sfxGain) return;
+      const t = now + idx * 0.048;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sawtooth';
+      const filt = this.ctx.createBiquadFilter();
+      filt.type = 'lowpass';
+      filt.frequency.setValueAtTime(2400, t);
+      filt.frequency.exponentialRampToValueAtTime(650, t + 0.14);
+
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.linearRampToValueAtTime(0.11, t + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+
+      osc.connect(filt);
+      filt.connect(gain);
+      gain.connect(this.sfxGain);
+      osc.start(t);
+      osc.stop(t + 0.18);
+    });
+  }
+
   public playVictory(): void {
     if (this.muted || !this.ctx || !this.sfxGain) return;
     const now = this.ctx.currentTime;

@@ -52,6 +52,10 @@ export interface HudSnapshot {
   faucetRunning: boolean;
   snackCooldown: number; // 0 = ready, 0..1 remaining
   dashCooldown: number; // 0 = ready, 0..1 remaining
+  narutoMode: boolean;
+  narutoCooldown: number; // 0 = ready, 0..1 remaining
+  narutoActive: boolean;
+  narutoThought: string;
   contextAction: ContextActionKind;
   contextLabel: string;
   calloutText: string;
@@ -61,6 +65,7 @@ export interface HudSnapshot {
   sinkScreenPos: { x: number; y: number; visible: boolean };
   rugScreenPos: { x: number; y: number; visible: boolean };
   computerScreenPos: { x: number; y: number; visible: boolean };
+  narutoScreenPos: { x: number; y: number; visible: boolean };
 }
 
 export interface RectObstacle {

@@ -5,7 +5,7 @@ export interface DistractionTarget {
   position: THREE.Vector3;
   active: boolean;
   remainingTime: number;
-  kind: 'snack' | 'toy';
+  kind: 'snack' | 'toy' | 'naruto';
 }
 
 export interface VivianBehaviorContext {
@@ -259,11 +259,16 @@ export class VivianBehaviorController {
       this.state !== 'climbing' &&
       this.state !== 'distracted'
     ) {
-      const lure = this.findNearestDistraction(ctx.distractions, 3.6);
+      const lure = this.findNearestDistraction(ctx.distractions, 3.8);
       if (lure) {
         this.activeDistraction = lure;
         this.state = 'distracted';
-        this.thought = lure.kind === 'snack' ? 'Ooh! Snacky!!' : 'Pink car!!';
+        this.thought =
+          lure.kind === 'naruto'
+            ? 'Whoa!! Ninja clones!!'
+            : lure.kind === 'snack'
+              ? 'Ooh! Snacky!!'
+              : 'Pink car!!';
         this.path = [];
         ctx.onGiggle();
       }

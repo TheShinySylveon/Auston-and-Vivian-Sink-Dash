@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Cookie, Hand, Monitor, Wind } from 'lucide-react';
+import { Cookie, Flame, Hand, Monitor, Wind } from 'lucide-react';
 import { ContextActionKind, HudSnapshot } from '../game/types';
 
 interface TouchControlsProps {
@@ -9,6 +9,7 @@ interface TouchControlsProps {
   onPrimaryAction: () => void;
   onTossSnack: () => void;
   onDash: () => void;
+  onCallNaruto: () => void;
 }
 
 const SHORT_ACTION_LABELS: Record<ContextActionKind, string> = {
@@ -29,6 +30,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
   onPrimaryAction,
   onTossSnack,
   onDash,
+  onCallNaruto,
 }) => {
   const padRef = useRef<HTMLDivElement | null>(null);
   const activePointerId = useRef<number | null>(null);
@@ -141,6 +143,35 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
 
       {/* Right-Thumb Ergonomic Action Cluster — >=46px targets, tucked tightly into corner */}
       <div className="pointer-events-auto flex items-end gap-2">
+        {/* Naruto Shadow Clone Jutsu Button */}
+        {hud.narutoMode && (
+          <button
+            type="button"
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              onCallNaruto();
+            }}
+            disabled={hud.narutoCooldown > 0}
+            aria-label="Call Naruto Shadow Clone"
+            className={`relative overflow-hidden flex flex-col items-center justify-center rounded-2xl border shadow-lg active:scale-95 transition-transform touch-none mb-0.5 ${
+              isCompactLandscape ? 'h-12 w-12' : 'h-13 w-13'
+            } ${
+              hud.narutoCooldown <= 0
+                ? 'bg-orange-500/95 text-slate-950 border-amber-200'
+                : 'bg-[#191614]/72 text-[#8f867b] border-white/12'
+            }`}
+          >
+            <Flame className="h-4 w-4 sm:h-5 sm:w-5" />
+            <span className="text-[10px] font-bold leading-none mt-0.5">Naruto</span>
+            {hud.narutoCooldown > 0 && (
+              <div
+                className="absolute bottom-0 left-0 h-1 bg-orange-400"
+                style={{ width: `${Math.round((1 - hud.narutoCooldown) * 100)}%` }}
+              />
+            )}
+          </button>
+        )}
+
         <div className="flex flex-col gap-2 pb-0.5">
           <button
             type="button"

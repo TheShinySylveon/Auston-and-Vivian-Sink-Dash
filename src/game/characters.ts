@@ -835,3 +835,452 @@ export function createVivianModel(
     shadowMesh,
   };
 }
+
+export interface NarutoRig {
+  root: THREE.Group;
+  bodyPivot: THREE.Group;
+  headGroup: THREE.Group;
+  leftArm: THREE.Group;
+  rightArm: THREE.Group;
+  leftLeg: THREE.Group;
+  rightLeg: THREE.Group;
+  bandTailLeft: THREE.Mesh;
+  bandTailRight: THREE.Mesh;
+  rasenganGroup: THREE.Group;
+  rasenganRingA: THREE.Mesh;
+  rasenganRingB: THREE.Mesh;
+  shadowMesh: THREE.Mesh;
+}
+
+/**
+ * Composite procedural 3D Naruto Uzumaki:
+ * - Signature bright orange & matte-black ninja jacket with tall collar, silver zipper,
+ *   Uzumaki red swirl crest on back, orange shinobi pants with white thigh bandage & kunai pouch,
+ *   and dark-blue open-toed shinobi sandals
+ * - Iconic whiskered grin face map, bright blue eyes, metallic Konoha forehead protector with
+ *   etched Hidden Leaf symbol & fluttering navy cloth ribbons, and 15 sculpted golden-blonde hair spikes
+ * - Glowing spinning cyan Rasengan chakra sphere mounted in his right hand!
+ */
+export function createNarutoModel(
+  contactShadowTex: THREE.Texture,
+  faceTex?: THREE.Texture,
+  plateTex?: THREE.Texture,
+  swirlTex?: THREE.Texture
+): NarutoRig {
+  const root = new THREE.Group();
+  root.name = 'Naruto';
+
+  const skinMat = new THREE.MeshStandardMaterial({
+    color: 0xf5c599,
+    roughness: 0.68,
+    metalness: 0.0,
+  });
+  const headSkinMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: faceTex ?? null,
+    roughness: 0.65,
+    metalness: 0.0,
+  });
+  if (!faceTex) headSkinMat.color.setHex(0xf5c599);
+
+  const orangeMat = new THREE.MeshStandardMaterial({
+    color: 0xf46b1a,
+    roughness: 0.78,
+    metalness: 0.02,
+  });
+  const blackMat = new THREE.MeshStandardMaterial({
+    color: 0x1c1e24,
+    roughness: 0.85,
+    metalness: 0.04,
+  });
+  const navyClothMat = new THREE.MeshStandardMaterial({
+    color: 0x1b335c,
+    roughness: 0.82,
+    metalness: 0.04,
+  });
+  const plateMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: plateTex ?? null,
+    roughness: 0.18,
+    metalness: 0.9,
+  });
+  const swirlMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: swirlTex ?? null,
+    roughness: 0.75,
+  });
+  const hairMat = new THREE.MeshStandardMaterial({
+    color: 0xf6c933,
+    roughness: 0.68,
+    metalness: 0.05,
+  });
+  const hairHighlightMat = new THREE.MeshStandardMaterial({
+    color: 0xffe066,
+    roughness: 0.62,
+    metalness: 0.06,
+  });
+  const whiteTrimMat = new THREE.MeshStandardMaterial({
+    color: 0xf5f2eb,
+    roughness: 0.76,
+  });
+  const silverZipMat = new THREE.MeshStandardMaterial({
+    color: 0xd6dee6,
+    roughness: 0.25,
+    metalness: 0.88,
+  });
+  const eyeWhiteMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.14 });
+  const blueIrisMat = new THREE.MeshStandardMaterial({
+    color: 0x2688e8,
+    roughness: 0.12,
+    emissive: 0x0b3c70,
+    emissiveIntensity: 0.25,
+  });
+  const pupilMat = new THREE.MeshStandardMaterial({ color: 0x10141c, roughness: 0.08 });
+  const grinMat = new THREE.MeshStandardMaterial({ color: 0xfffaf4, roughness: 0.2 });
+
+  // Ground contact shadow
+  const shadowMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.02, 1.02),
+    new THREE.MeshBasicMaterial({
+      map: contactShadowTex,
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.52,
+    })
+  );
+  shadowMesh.rotation.x = -Math.PI / 2;
+  shadowMesh.position.y = 0.016;
+  root.add(shadowMesh);
+
+  const bodyPivot = new THREE.Group();
+  root.add(bodyPivot);
+
+  // Legs: orange ninja pants, right-thigh white bandage wrap + kunai pouch, blue shinobi sandals
+  const makeLeg = (xOffset: number, hasKunaiPouch: boolean) => {
+    const leg = new THREE.Group();
+    leg.position.set(xOffset, 0.58, 0);
+
+    const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.112, 0.095, 0.3, 14), orangeMat);
+    thigh.position.y = -0.14;
+    thigh.castShadow = true;
+    leg.add(thigh);
+
+    if (hasKunaiPouch) {
+      const bandage = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.111, 0.104, 0.11, 14),
+        whiteTrimMat
+      );
+      bandage.position.y = -0.13;
+      leg.add(bandage);
+
+      const pouch = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.125, 0.095), blackMat);
+      pouch.position.set(0.11, -0.13, 0.01);
+      pouch.castShadow = true;
+      leg.add(pouch);
+    }
+
+    const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.068, 0.24, 12), orangeMat);
+    shin.position.y = -0.37;
+    shin.castShadow = true;
+    leg.add(shin);
+
+    // Shinobi sandal cuff + dark-blue boot + open toe skin peek
+    const sandalWrap = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.072, 0.066, 0.12, 12),
+      navyClothMat
+    );
+    sandalWrap.position.y = -0.49;
+    leg.add(sandalWrap);
+
+    const sole = new THREE.Mesh(new THREE.BoxGeometry(0.115, 0.055, 0.22), navyClothMat);
+    sole.position.set(0, -0.555, 0.045);
+    sole.castShadow = true;
+    leg.add(sole);
+
+    const toes = new THREE.Mesh(new THREE.SphereGeometry(0.042, 8, 8), skinMat);
+    toes.scale.set(1.15, 0.6, 0.9);
+    toes.position.set(0, -0.555, 0.14);
+    leg.add(toes);
+
+    return leg;
+  };
+
+  const leftLeg = makeLeg(-0.13, false);
+  const rightLeg = makeLeg(0.13, true);
+  bodyPivot.add(leftLeg, rightLeg);
+
+  // Hips & belt pouch
+  const hips = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.21, 0.22, 16), orangeMat);
+  hips.position.y = 0.62;
+  hips.castShadow = true;
+  bodyPivot.add(hips);
+
+  const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.23, 0.06, 16), blackMat);
+  belt.position.y = 0.72;
+  bodyPivot.add(belt);
+
+  const backPouch = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.1, 0.08), blackMat);
+  backPouch.position.set(0.08, 0.71, -0.22);
+  bodyPivot.add(backPouch);
+
+  // Shippuden-style orange lower jacket + black upper chest/shoulders yoke!
+  const torsoOrange = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.22, 0.34, 16), orangeMat);
+  torsoOrange.position.y = 0.89;
+  torsoOrange.scale.set(1.06, 1, 0.88);
+  torsoOrange.castShadow = true;
+  bodyPivot.add(torsoOrange);
+
+  const torsoBlackTop = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.245, 0.25, 16), blackMat);
+  torsoBlackTop.position.y = 1.13;
+  torsoBlackTop.scale.set(1.1, 1, 0.9);
+  torsoBlackTop.castShadow = true;
+  bodyPivot.add(torsoBlackTop);
+
+  // Bright silver center jacket zipper
+  const zipper = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.56, 0.03), silverZipMat);
+  zipper.position.set(0, 0.99, 0.215);
+  bodyPivot.add(zipper);
+
+  // Tall iconic popped ninja jacket collar (black outer + orange inner lining)
+  const collarOuter = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.16, 0.175, 0.14, 16, 1, true),
+    blackMat
+  );
+  collarOuter.position.y = 1.29;
+  bodyPivot.add(collarOuter);
+
+  const collarRim = new THREE.Mesh(new THREE.TorusGeometry(0.155, 0.022, 8, 18), orangeMat);
+  collarRim.rotation.x = Math.PI / 2;
+  collarRim.position.y = 1.355;
+  bodyPivot.add(collarRim);
+
+  // Iconic red Uzumaki spiral emblem patch on back of jacket!
+  const backEmblem = new THREE.Mesh(new THREE.CircleGeometry(0.135, 18), swirlMat);
+  backEmblem.position.set(0, 1.03, -0.225);
+  backEmblem.rotation.y = Math.PI;
+  bodyPivot.add(backEmblem);
+
+  // Arms: black shoulder cap + orange sleeve + black wristband + hand
+  const makeArm = (side: -1 | 1) => {
+    const arm = new THREE.Group();
+    arm.position.set(side * 0.31, 1.18, 0);
+
+    const shoulder = new THREE.Mesh(new THREE.SphereGeometry(0.105, 12, 10), blackMat);
+    shoulder.castShadow = true;
+    arm.add(shoulder);
+
+    const upperSleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.08, 0.22, 12), blackMat);
+    upperSleeve.position.y = -0.11;
+    upperSleeve.castShadow = true;
+    arm.add(upperSleeve);
+
+    const lowerSleeve = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.08, 0.068, 0.22, 12),
+      orangeMat
+    );
+    lowerSleeve.position.y = -0.31;
+    lowerSleeve.castShadow = true;
+    arm.add(lowerSleeve);
+
+    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.072, 0.045, 12), blackMat);
+    cuff.position.y = -0.43;
+    arm.add(cuff);
+
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.068, 12, 10), skinMat);
+    hand.position.y = -0.49;
+    hand.castShadow = true;
+    arm.add(hand);
+
+    return arm;
+  };
+
+  const leftArm = makeArm(-1);
+  const rightArm = makeArm(1);
+  bodyPivot.add(leftArm, rightArm);
+
+  // Glowing Swirling Rasengan Chakra Sphere mounted in Naruto's right hand!
+  const rasenganGroup = new THREE.Group();
+  rasenganGroup.position.set(0, -0.58, 0.1);
+  rasenganGroup.visible = false;
+  rightArm.add(rasenganGroup);
+
+  const rasenganCore = new THREE.Mesh(
+    new THREE.SphereGeometry(0.12, 16, 14),
+    new THREE.MeshBasicMaterial({ color: 0xe6fbff })
+  );
+  rasenganGroup.add(rasenganCore);
+
+  const rasenganGlow = new THREE.Mesh(
+    new THREE.SphereGeometry(0.21, 16, 14),
+    new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.45,
+      depthWrite: false,
+    })
+  );
+  rasenganGroup.add(rasenganGlow);
+
+  const ringMat = new THREE.MeshBasicMaterial({
+    color: 0x7dd3fc,
+    transparent: true,
+    opacity: 0.85,
+    depthWrite: false,
+  });
+  const rasenganRingA = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.018, 8, 24), ringMat);
+  const rasenganRingB = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.016, 8, 24), ringMat);
+  rasenganRingB.rotation.x = Math.PI / 2;
+  rasenganGroup.add(rasenganRingA, rasenganRingB);
+
+  // Neck
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.105, 0.14, 12), skinMat);
+  neck.position.y = 1.34;
+  bodyPivot.add(neck);
+
+  // ================= NARUTO HEAD =================
+  const headGroup = new THREE.Group();
+  headGroup.position.set(0, 1.56, 0.01);
+  bodyPivot.add(headGroup);
+
+  // Whiskered stylized head sphere (rotated -PI/2 so U=0.5 faces +Z)
+  const headMesh = new THREE.Mesh(new THREE.SphereGeometry(0.215, 24, 20), headSkinMat);
+  headMesh.rotation.y = -Math.PI / 2;
+  headMesh.scale.set(0.98, 1.05, 0.98);
+  headMesh.castShadow = true;
+  headGroup.add(headMesh);
+
+  // Ears
+  for (const side of [-1, 1] as const) {
+    const ear = new THREE.Mesh(new THREE.SphereGeometry(0.044, 10, 8), skinMat);
+    ear.position.set(side * 0.205, -0.01, -0.01);
+    ear.scale.set(0.45, 0.95, 0.72);
+    headGroup.add(ear);
+  }
+
+  // Sharp anime nose
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.055, 6), skinMat);
+  nose.rotation.x = Math.PI / 2;
+  nose.position.set(0, -0.015, 0.218);
+  headGroup.add(nose);
+
+  // Bright Sky-Blue Determined Anime Eyes!
+  for (const side of [-1, 1] as const) {
+    const ex = side * 0.074;
+    const ey = 0.028;
+
+    const sclera = new THREE.Mesh(new THREE.SphereGeometry(0.042, 12, 10), eyeWhiteMat);
+    sclera.position.set(ex, ey, 0.184);
+    sclera.scale.set(1.12, 0.92, 0.58);
+    headGroup.add(sclera);
+
+    const iris = new THREE.Mesh(new THREE.SphereGeometry(0.027, 12, 10), blueIrisMat);
+    iris.position.set(ex, ey, 0.202);
+    iris.scale.set(1, 1, 0.52);
+    headGroup.add(iris);
+
+    const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.014, 8, 8), pupilMat);
+    pupil.position.set(ex, ey, 0.212);
+    pupil.scale.set(1, 1, 0.45);
+    headGroup.add(pupil);
+
+    const glint = new THREE.Mesh(new THREE.SphereGeometry(0.008, 6, 6), eyeWhiteMat);
+    glint.position.set(ex - 0.008, ey + 0.009, 0.219);
+    headGroup.add(glint);
+  }
+
+  // Confident wide toothy "Believe it!" ninja grin
+  const grin = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.036, 0.03), grinMat);
+  grin.position.set(0, -0.088, 0.194);
+  headGroup.add(grin);
+
+  // Konoha Forehead Protector (navy cloth band + brushed metallic Leaf plate + fluttering back tails!)
+  const headbandCloth = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.218, 0.216, 0.082, 24),
+    navyClothMat
+  );
+  headbandCloth.position.set(0, 0.1, 0);
+  headGroup.add(headbandCloth);
+
+  const metalPlate = new THREE.Mesh(
+    new THREE.BoxGeometry(0.22, 0.072, 0.026),
+    plateMat
+  );
+  metalPlate.position.set(0, 0.1, 0.212);
+  headGroup.add(metalPlate);
+
+  // Knot & two fluttering cloth tails at the back of the headband
+  const knot = new THREE.Mesh(new THREE.SphereGeometry(0.042, 8, 8), navyClothMat);
+  knot.position.set(0, 0.1, -0.225);
+  headGroup.add(knot);
+
+  const tailGeo = new THREE.BoxGeometry(0.042, 0.28, 0.014);
+  tailGeo.translate(0, -0.14, 0); // pivot from the knot!
+  const bandTailLeft = new THREE.Mesh(tailGeo, navyClothMat);
+  bandTailLeft.position.set(-0.02, 0.1, -0.23);
+  bandTailLeft.rotation.set(0.6, 0, -0.24);
+  headGroup.add(bandTailLeft);
+
+  const bandTailRight = new THREE.Mesh(tailGeo, navyClothMat);
+  bandTailRight.position.set(0.02, 0.1, -0.23);
+  bandTailRight.rotation.set(0.75, 0, 0.28);
+  headGroup.add(bandTailRight);
+
+  // Signature Golden-Blonde Spiky Hair (15 dynamic angled spikes above & framing the headband!)
+  const hairCap = new THREE.Mesh(
+    new THREE.SphereGeometry(0.21, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.55),
+    hairMat
+  );
+  hairCap.position.set(0, 0.075, -0.01);
+  hairCap.castShadow = true;
+  headGroup.add(hairCap);
+
+  // [x, y, z, radius, height, rotX, rotZ, isHighlight]
+  const spikes: [number, number, number, number, number, number, number, boolean][] = [
+    // Front forehead crown spikes bursting upward & outward
+    [0, 0.28, 0.08, 0.068, 0.23, 0.22, 0, true],
+    [-0.09, 0.26, 0.07, 0.064, 0.22, 0.18, 0.45, false],
+    [0.09, 0.26, 0.07, 0.064, 0.22, 0.18, -0.45, false],
+    // Side spikes flaring above the headband
+    [-0.18, 0.2, 0.02, 0.06, 0.2, 0.05, 0.95, true],
+    [0.18, 0.2, 0.02, 0.06, 0.2, 0.05, -0.95, true],
+    [-0.2, 0.11, 0.06, 0.044, 0.16, 0.25, 1.38, false], // temple cheek-framing spike
+    [0.2, 0.11, 0.06, 0.044, 0.16, 0.25, -1.38, false],
+    // Top-center & back crown spikes
+    [-0.05, 0.3, -0.04, 0.072, 0.24, -0.25, 0.22, true],
+    [0.05, 0.3, -0.04, 0.072, 0.24, -0.25, -0.22, false],
+    [-0.16, 0.24, -0.09, 0.066, 0.22, -0.45, 0.72, false],
+    [0.16, 0.24, -0.09, 0.066, 0.22, -0.45, -0.72, true],
+    [0, 0.24, -0.17, 0.074, 0.23, -0.82, 0, true],
+    [-0.13, 0.15, -0.19, 0.062, 0.2, -1.05, 0.45, false],
+    [0.13, 0.15, -0.19, 0.062, 0.2, -1.05, -0.45, false],
+    [0, 0.06, -0.2, 0.058, 0.18, -1.35, 0, false],
+  ];
+
+  for (const [sx, sy, sz, sr, sh, rx, rz, isHi] of spikes) {
+    const spike = new THREE.Mesh(
+      new THREE.ConeGeometry(sr, sh, 6),
+      isHi ? hairHighlightMat : hairMat
+    );
+    spike.position.set(sx, sy, sz);
+    spike.rotation.set(rx, 0, rz);
+    spike.castShadow = true;
+    headGroup.add(spike);
+  }
+
+  return {
+    root,
+    bodyPivot,
+    headGroup,
+    leftArm,
+    rightArm,
+    leftLeg,
+    rightLeg,
+    bandTailLeft,
+    bandTailRight,
+    rasenganGroup,
+    rasenganRingA,
+    rasenganRingB,
+    shadowMesh,
+  };
+}
+

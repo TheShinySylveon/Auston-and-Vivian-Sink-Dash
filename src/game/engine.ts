@@ -1,13 +1,23 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { SoundManager } from './audio';
-import { AustonRig, createAustonModel, createVivianModel, VivianRig } from './characters';
+import {
+  AustonRig,
+  createAustonModel,
+  createNarutoModel,
+  createVivianModel,
+  NarutoRig,
+  VivianRig,
+} from './characters';
 import { buildKitchenEnvironment, KitchenEnvironment } from './kitchen';
 import {
   createAustonFaceTexture,
   createContactShadowTexture,
+  createHeadbandPlateTexture,
   createLeopardPrintTexture,
+  createNarutoFaceTexture,
   createPuddleTexture,
+  createUzumakiSwirlTexture,
   createVivianFaceTexture,
 } from './textures';
 import {
@@ -42,6 +52,15 @@ interface SplashParticle {
   vel: THREE.Vector3;
   age: number;
   life: number;
+}
+
+interface SmokeParticle {
+  active: boolean;
+  pos: THREE.Vector3;
+  vel: THREE.Vector3;
+  age: number;
+  life: number;
+  maxScale: number;
 }
 
 interface FloorPuddle {
@@ -83,6 +102,8 @@ export class SinkPatrolEngine {
   private kitchen: KitchenEnvironment;
   private auston: AustonRig;
   private vivianRig: VivianRig;
+  private narutoRig: NarutoRig;
+  private narutoCloneRig: NarutoRig;
   private vivianAI = new VivianBehaviorController();
   private sound = new SoundManager();
   private puddleTex: THREE.CanvasTexture;
@@ -92,11 +113,13 @@ export class SinkPatrolEngine {
   private visionConeMesh: THREE.Mesh;
   private visionConeMat: THREE.MeshBasicMaterial;
 
-  // Instanced particles (bubbles & splash droplets)
+  // Instanced particles (bubbles, splash droplets & ninja smoke poofs)
   private bubbleMesh: THREE.InstancedMesh;
   private bubbles: BubbleParticle[] = [];
   private splashMesh: THREE.InstancedMesh;
   private splashes: SplashParticle[] = [];
+  private smokeMesh: THREE.InstancedMesh;
+  private smokes: SmokeParticle[] = [];
 
   // Dynamic puddles & tossed distractions
   private puddles: FloorPuddle[] = [];
@@ -156,6 +179,22 @@ export class SinkPatrolEngine {
   private lastAustonStepCount = 0;
   private vivianWalkPhase = 0;
   private lastVivianStepCount = 0;
+
+  // Naruto ninja ally state
+  private narutoMode = true;
+  private narutoPos = new THREE.Vector3(0.4, 0, 2.35);
+  private narutoYaw = 0.2;
+  private narutoSpeed = 0;
+  private narutoWalkPhase = 0;
+  private narutoState: 'patrol' | 'rushing_vivian' | 'clone_show' | 'rasengan_dry' = 'patrol';
+  private narutoTarget = new THREE.Vector3(2.2, 0, -1.6);
+  private narutoWaitTimer = 1.2;
+  private narutoActionTimer = 0;
+  private narutoCooldown = 0;
+  private narutoThought = 'Believe it!';
+  private narutoCloneActive = false;
+  private narutoClonePos = new THREE.Vector3(0, 0, 0);
+  private narutoCloneYaw = 0;
 
   private viewportWidth = 320;
   private viewportHeight = 240;
@@ -271,12 +310,18 @@ export class SinkPatrolEngine {
     const leopardTex = createLeopardPrintTexture(maxAniso);
     const austonFaceTex = createAustonFaceTexture(maxAniso);
     const vivianFaceTex = createVivianFaceTexture(maxAniso);
+    const narutoFaceTex = createNarutoFaceTexture(maxAniso);
+    const headbandPlateTex = createHeadbandPlateTexture(maxAniso);
+    const uzumakiSwirlTex = createUzumakiSwirlTexture(maxAniso);
     this.puddleTex = createPuddleTexture();
     this.characterTextures.push(
       contactShadowTex,
       leopardTex,
       austonFaceTex,
-      vivianFaceTex
+      vivianFaceTex,
+      narutoFaceTex,
+      headbandPlateTex,
+      uzumakiSwirlTex
     );
 
     this.kitchen = buildKitchenEnvironment(maxAniso, contactShadowTex);
@@ -311,6 +356,25 @@ export class SinkPatrolEngine {
     this.vivianAI.reset(this.kitchen.rugCenter);
     this.vivianRig.root.position.copy(this.vivianAI.position);
     this.scene.add(this.vivianRig.root);
+
+    // Naruto Uzumaki + Shadow Clone rig!
+    this.narutoRig = createNarutoModel(
+      contactShadowTex,
+      narutoFaceTex,
+      headbandPlateTex,
+      uzumakiSwirlTex
+    );
+    this.narutoRig.root.position.copy(this.narutoPos);
+    this.scene.add(this.narutoRig.root);
+
+    this.narutoCloneRig = createNarutoModel(
+      contactShadowTex,
+      narutoFaceTex,
+      headbandPlateTex,
+      uzumakiSwirlTex
+    );
+    this.narutoCloneRig.root.visible = false;
+    this.scene.add(this.narutoCloneRig.root);
 
     // 7. Instanced Soap Bubbles (75 iridescent bubbles)
     const bubbleGeo = new THREE.SphereGeometry(0.11, 12, 10);
@@ -371,6 +435,35 @@ export class SinkPatrolEngine {
     this.splashMesh.instanceMatrix.needsUpdate = true;
     this.scene.add(this.splashMesh);
 
+    // 8b. Instanced Ninja Smoke Poof Cloud (36 billowy white puff spheres)
+    const smokeGeo = new THREE.SphereGeometry(0.24, 10, 8);
+    const smokeMat = new THREE.MeshStandardMaterial({
+      color: 0xf7f8fc,
+      roughness: 0.95,
+      metalness: 0.0,
+      transparent: true,
+      opacity: 0.85,
+      depthWrite: false,
+    });
+    this.smokeMesh = new THREE.InstancedMesh(smokeGeo, smokeMat, 36);
+    this.smokeMesh.frustumCulled = false;
+    for (let i = 0; i < 36; i++) {
+      this.smokes.push({
+        active: false,
+        pos: new THREE.Vector3(0, -10, 0),
+        vel: new THREE.Vector3(),
+        age: 0,
+        life: 0.65,
+        maxScale: 1,
+      });
+      _dummy.position.set(0, -10, 0);
+      _dummy.scale.setScalar(0.001);
+      _dummy.updateMatrix();
+      this.smokeMesh.setMatrixAt(i, _dummy.matrix);
+    }
+    this.smokeMesh.instanceMatrix.needsUpdate = true;
+    this.scene.add(this.smokeMesh);
+
     // Pre-compile shaders on GPU for zero hitch on first frame
     if (!this.isSoftwareGl) {
       this.renderer.compile(this.scene, this.camera);
@@ -407,7 +500,10 @@ export class SinkPatrolEngine {
     this.tick();
   }
 
-  public startGame(mode: GameMode): void {
+  public startGame(mode: GameMode, narutoMode?: boolean): void {
+    if (narutoMode !== undefined) {
+      this.narutoMode = narutoMode;
+    }
     this.sound.unlock();
     this.sound.setMusicMood('calm');
     this.sound.startMusic();
@@ -449,12 +545,55 @@ export class SinkPatrolEngine {
     this.kitchen.stoolGroup.rotation.set(0, 0.2, 0);
     this.vivianAI.reset(this.kitchen.rugCenter);
 
+    // Reset Naruto ninja ally based on Naruto Mode toggle
+    this.narutoPos.set(0.35, 0, 2.55);
+    this.narutoYaw = Math.PI;
+    this.narutoSpeed = 0;
+    this.narutoWalkPhase = 0;
+    this.narutoState = 'patrol';
+    this.narutoTarget.set(-2.4, 0, -1.5);
+    this.narutoWaitTimer = 0.8;
+    this.narutoActionTimer = 0;
+    this.narutoCooldown = 0;
+    this.narutoThought = 'Believe it!';
+    this.narutoCloneActive = false;
+    this.narutoCloneRig.root.visible = false;
+    this.narutoRig.root.visible = this.narutoMode;
+    this.narutoRig.root.position.copy(this.narutoPos);
+    this.narutoRig.root.rotation.y = this.narutoYaw;
+
+    if (this.narutoMode) {
+      this.spawnSmokeBurst(this.narutoPos.x, 0.9, this.narutoPos.z, 12);
+      this.sound.playNinjaPoof();
+    }
+
     // Clear puddles & distractions
     this.clearPuddles();
     this.clearDistractions();
     this.puddleSpawnTimer = 2.4;
 
-    this.triggerCallout('Keep Vivian away from the kitchen sink!');
+    this.triggerCallout(
+      this.narutoMode
+        ? 'Keep Vivian away from the sink—Naruto has your back!'
+        : 'Keep Vivian away from the sink!'
+    );
+    this.emitHud();
+  }
+
+  public setNarutoMode(enabled: boolean): void {
+    if (this.narutoMode === enabled) return;
+    this.narutoMode = enabled;
+    this.narutoRig.root.visible = enabled;
+    if (!enabled) {
+      this.narutoCloneActive = false;
+      this.narutoCloneRig.root.visible = false;
+      this.narutoState = 'patrol';
+      this.narutoCooldown = 0;
+    }
+    if (this.phase === 'title') {
+      this.narutoRig.root.position.set(0.35, 0, 2.25);
+      this.spawnSmokeBurst(0.35, 0.9, 2.25, 12);
+    }
     this.emitHud();
   }
 
@@ -721,6 +860,25 @@ export class SinkPatrolEngine {
     this.emitHud();
   }
 
+  /**
+   * Call Naruto for Shadow Clone Jutsu backup!
+   * Naruto-runs to Vivian at ninja speed, vaporizes nearby puddles with Rasengan,
+   * and summons a Shadow Clone to entertain Vivian!
+   */
+  public triggerNarutoAssist(): void {
+    if (!this.narutoMode || this.phase !== 'playing' || this.narutoCooldown > 0) return;
+    this.sound.unlock();
+
+    this.narutoCooldown = 11.0;
+    this.narutoState = 'rushing_vivian';
+    this.narutoActionTimer = 1.8;
+    this.narutoThought = 'Shadow Clone Jutsu!!';
+    this.sound.playNarutoDash();
+    this.spawnSmokeBurst(this.narutoPos.x, 0.85, this.narutoPos.z, 10);
+    this.triggerCallout('Naruto: "Believe it!! Shadow Clone Babysitting!"');
+    this.emitHud();
+  }
+
   private getMischiefLevel(): number {
     return Math.min(5, 1 + Math.floor(this.elapsed / 22));
   }
@@ -784,6 +942,8 @@ export class SinkPatrolEngine {
       this.performPrimaryAction();
     } else if (code === 'KeyQ') {
       this.tossDistraction();
+    } else if (code === 'KeyR') {
+      this.triggerNarutoAssist();
     } else if (code === 'ShiftLeft' || code === 'ShiftRight' || code === 'KeyF') {
       this.triggerDash();
     } else if (code === 'KeyC') {
@@ -833,6 +993,18 @@ export class SinkPatrolEngine {
       ) {
         this.performPrimaryAction();
         return;
+      }
+
+      // If user clicked directly on Naruto (when Naruto Mode is active), call Shadow Clone Jutsu!
+      if (this.narutoMode) {
+        const clickDistNaruto = Math.hypot(
+          hit.x - this.narutoPos.x,
+          hit.z - this.narutoPos.z
+        );
+        if (clickDistNaruto < 0.95 && this.narutoCooldown <= 0) {
+          this.triggerNarutoAssist();
+          return;
+        }
       }
 
       if (this.austonAtComputer) {
@@ -898,6 +1070,15 @@ export class SinkPatrolEngine {
       this.vivianRig.root.position.set(2.4, 0, 1.45);
       this.vivianRig.root.rotation.y = -2.2 + Math.sin(t * 1.4) * 0.45;
       this.animateVivianRig(0.4, t, 'plotting', 0, dt);
+
+      // Naruto hero cameo right in the kitchen when Naruto Mode is enabled!
+      this.narutoRig.root.visible = this.narutoMode;
+      this.narutoCloneRig.root.visible = false;
+      if (this.narutoMode) {
+        this.narutoRig.root.position.set(0.35, 0, 2.25);
+        this.narutoRig.root.rotation.y = Math.sin(t * 0.9) * 0.35;
+        this.animateNarutoRig(this.narutoRig, 0, t, true, false, dt);
+      }
 
       const isCompact = this.viewportHeight <= 520;
       _camTargetPos.set(
@@ -1095,6 +1276,14 @@ export class SinkPatrolEngine {
       : !this.faucetRunning && !this.austonCarrying
         ? 0.34 + Math.sin(this.elapsed * 3.5) * 0.1
         : 0.16;
+
+    // 6b. Update Naruto Uzumaki when Naruto Mode is enabled
+    if (this.narutoMode) {
+      this.updateNaruto(dt);
+    } else {
+      this.narutoRig.root.visible = false;
+      this.narutoCloneRig.root.visible = false;
+    }
 
     // 7. Particles & Smooth Camera Follow
     this.updateParticles(dt);
@@ -1770,6 +1959,355 @@ export class SinkPatrolEngine {
     if (splashDirty) {
       this.splashMesh.instanceMatrix.needsUpdate = true;
     }
+
+    let smokeDirty = false;
+    for (let i = 0; i < this.smokes.length; i++) {
+      const m = this.smokes[i];
+      if (!m.active) continue;
+      m.age += dt;
+      if (m.age >= m.life) {
+        m.active = false;
+        _dummy.position.set(0, -10, 0);
+        _dummy.scale.setScalar(0.001);
+        _dummy.updateMatrix();
+        this.smokeMesh.setMatrixAt(i, _dummy.matrix);
+        smokeDirty = true;
+        continue;
+      }
+      m.pos.addScaledVector(m.vel, dt);
+      m.vel.multiplyScalar(1 - Math.min(0.95, dt * 3.2));
+      const t = m.age / m.life;
+      const puff = t < 0.2 ? t / 0.2 : 1 - (t - 0.2) / 0.8;
+      _dummy.position.copy(m.pos);
+      _dummy.scale.setScalar(Math.max(0.01, m.maxScale * puff));
+      _dummy.updateMatrix();
+      this.smokeMesh.setMatrixAt(i, _dummy.matrix);
+      smokeDirty = true;
+    }
+    if (smokeDirty) {
+      this.smokeMesh.instanceMatrix.needsUpdate = true;
+    }
+  }
+
+  private spawnSmokeBurst(x: number, y: number, z: number, count: number): void {
+    let spawned = 0;
+    for (let i = 0; i < this.smokes.length && spawned < count; i++) {
+      const m = this.smokes[i];
+      if (m.active) continue;
+      m.active = true;
+      m.age = 0;
+      m.life = 0.45 + Math.random() * 0.35;
+      m.maxScale = 0.85 + Math.random() * 0.95;
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 1.2 + Math.random() * 2.1;
+      m.pos.set(
+        x + (Math.random() - 0.5) * 0.35,
+        y + (Math.random() - 0.5) * 0.5,
+        z + (Math.random() - 0.5) * 0.35
+      );
+      m.vel.set(Math.cos(ang) * spd, 0.7 + Math.random() * 1.4, Math.sin(ang) * spd);
+      spawned++;
+    }
+  }
+
+  private updateNaruto(dt: number): void {
+    this.narutoCooldown = Math.max(0, this.narutoCooldown - dt);
+
+    const patrolSpots = [
+      { x: -2.4, z: -1.55 },
+      { x: 2.35, z: -1.45 },
+      { x: 2.6, z: 2.25 },
+      { x: -1.8, z: 2.4 },
+      { x: 0.2, z: -2.05 },
+    ];
+
+    let showRasengan = false;
+    let handSignPose = false;
+
+    if (this.narutoState === 'rushing_vivian') {
+      showRasengan = true;
+      this.narutoActionTimer -= dt;
+      const targetX = this.vivianAI.position.x;
+      const targetZ = this.vivianAI.position.z;
+      const dx = targetX - this.narutoPos.x;
+      const dz = targetZ - this.narutoPos.z;
+      const dist = Math.hypot(dx, dz);
+
+      if (dist > 1.05 && this.narutoActionTimer > 0) {
+        const rushSpeed = 6.4;
+        const next = resolveCircleObstacles(
+          this.narutoPos.x + (dx / dist) * rushSpeed * dt,
+          this.narutoPos.z + (dz / dist) * rushSpeed * dt,
+          0.34,
+          this.kitchen.obstacles
+        );
+        this.narutoPos.x = next.x;
+        this.narutoPos.z = next.z;
+        this.narutoSpeed = rushSpeed;
+        this.narutoYaw = dampAngle(this.narutoYaw, Math.atan2(dx, dz), 16, dt);
+      } else {
+        // Arrived! POOF in a Shadow Clone right beside Naruto to entertain Vivian!
+        this.narutoState = 'clone_show';
+        this.narutoActionTimer = 5.0;
+        this.narutoSpeed = 0;
+        this.narutoThought = 'Shadow Clone Jutsu!!';
+
+        const cloneRawX = this.narutoPos.x + Math.cos(this.narutoYaw) * 0.9;
+        const cloneRawZ = this.narutoPos.z - Math.sin(this.narutoYaw) * 0.9;
+        const clonePos = resolveCircleObstacles(
+          cloneRawX,
+          cloneRawZ,
+          0.34,
+          this.kitchen.obstacles
+        );
+        this.narutoClonePos.set(clonePos.x, 0, clonePos.z);
+        this.narutoCloneYaw = Math.atan2(
+          this.vivianAI.position.x - clonePos.x,
+          this.vivianAI.position.z - clonePos.z
+        );
+        this.narutoCloneActive = true;
+        this.narutoCloneRig.root.visible = true;
+        this.narutoCloneRig.root.position.copy(this.narutoClonePos);
+        this.narutoCloneRig.root.rotation.y = this.narutoCloneYaw;
+
+        this.spawnSmokeBurst(clonePos.x, 0.9, clonePos.z, 14);
+        this.sound.playNinjaPoof();
+        this.sound.playRasengan();
+
+        // Vaporize any nearby floor puddles with Rasengan!
+        const dried = this.vaporizePuddlesNear(this.narutoPos, 2.5);
+        if (dried > 0) {
+          this.score += dried * 35;
+          this.floodLevel = Math.max(0, this.floodLevel - dried * 4.5);
+          this.triggerCallout(`Naruto dried ${dried} puddle${dried > 1 ? 's' : ''} with Rasengan! +${dried * 35}`);
+        } else {
+          this.score += 45;
+          this.triggerCallout('Shadow Clone Jutsu! Vivian is mesmerized! +45');
+        }
+
+        // Add invisible distraction target at Naruto's position so Vivian watches the clones!
+        const anchor = new THREE.Group();
+        anchor.position.copy(this.narutoPos);
+        this.scene.add(anchor);
+        this.distractions.push({
+          mesh: anchor,
+          position: this.narutoPos.clone(),
+          vel: new THREE.Vector3(),
+          active: true,
+          landed: true,
+          remainingTime: 5.0,
+          kind: 'naruto',
+        });
+      }
+    } else if (this.narutoState === 'clone_show') {
+      this.narutoActionTimer -= dt;
+      this.narutoSpeed = 0;
+      showRasengan = this.narutoActionTimer < 3.6;
+      handSignPose = this.narutoActionTimer >= 3.6;
+      const lookViv = Math.atan2(
+        this.vivianAI.position.x - this.narutoPos.x,
+        this.vivianAI.position.z - this.narutoPos.z
+      );
+      this.narutoYaw = dampAngle(this.narutoYaw, lookViv, 8, dt);
+      this.narutoCloneYaw = dampAngle(
+        this.narutoCloneYaw,
+        Math.atan2(
+          this.vivianAI.position.x - this.narutoClonePos.x,
+          this.vivianAI.position.z - this.narutoClonePos.z
+        ),
+        8,
+        dt
+      );
+      this.narutoCloneRig.root.rotation.y = this.narutoCloneYaw;
+      this.animateNarutoRig(this.narutoCloneRig, 0, this.elapsed + 0.8, showRasengan, handSignPose, dt);
+
+      if (this.narutoActionTimer <= 0) {
+        if (this.narutoCloneActive) {
+          this.spawnSmokeBurst(this.narutoClonePos.x, 0.9, this.narutoClonePos.z, 12);
+          this.sound.playNinjaPoof();
+          this.narutoCloneActive = false;
+          this.narutoCloneRig.root.visible = false;
+        }
+        this.narutoState = 'patrol';
+        this.narutoThought = 'Believe it!';
+        this.narutoWaitTimer = 0.8;
+      }
+    } else if (this.narutoState === 'rasengan_dry') {
+      showRasengan = true;
+      this.narutoSpeed = 0;
+      this.narutoActionTimer -= dt;
+      if (this.narutoActionTimer <= 0) {
+        this.narutoState = 'patrol';
+        this.narutoThought = 'Dattebayo!';
+        this.narutoWaitTimer = 0.7;
+      }
+    } else {
+      // Autonomous goofy Naruto-run patrol around the kitchen!
+      // If there's a floor puddle nearby, Naruto-run straight to it and Rasengan-dry it!
+      let puddleTarget: FloorPuddle | null = null;
+      let bestPuddleDist = 3.2;
+      for (let i = 0; i < this.puddles.length; i++) {
+        const d = this.narutoPos.distanceTo(this.puddles[i].pos);
+        if (d < bestPuddleDist) {
+          bestPuddleDist = d;
+          puddleTarget = this.puddles[i];
+        }
+      }
+
+      if (puddleTarget) {
+        this.narutoTarget.copy(puddleTarget.pos);
+        this.narutoWaitTimer = 0;
+        if (bestPuddleDist < 0.85) {
+          const dried = this.vaporizePuddlesNear(this.narutoPos, 1.35);
+          if (dried > 0) {
+            this.narutoState = 'rasengan_dry';
+            this.narutoActionTimer = 0.85;
+            this.narutoThought = 'Rasengan Dry!!';
+            this.score += dried * 35;
+            this.floodLevel = Math.max(0, this.floodLevel - dried * 4.5);
+            this.sound.playRasengan();
+            this.triggerCallout('Naruto dried a puddle with Rasengan! +35');
+          }
+        }
+      }
+
+      if (this.narutoWaitTimer > 0) {
+        this.narutoWaitTimer -= dt;
+        this.narutoSpeed = THREE.MathUtils.damp(this.narutoSpeed, 0, 12, dt);
+        const lookViv = Math.atan2(
+          this.vivianAI.position.x - this.narutoPos.x,
+          this.vivianAI.position.z - this.narutoPos.z
+        );
+        this.narutoYaw = dampAngle(this.narutoYaw, lookViv, 5, dt);
+      } else {
+        const dx = this.narutoTarget.x - this.narutoPos.x;
+        const dz = this.narutoTarget.z - this.narutoPos.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 0.32) {
+          const runSpeed = 4.6;
+          const next = resolveCircleObstacles(
+            this.narutoPos.x + (dx / dist) * runSpeed * dt,
+            this.narutoPos.z + (dz / dist) * runSpeed * dt,
+            0.34,
+            this.kitchen.obstacles
+          );
+          this.narutoPos.x = next.x;
+          this.narutoPos.z = next.z;
+          this.narutoSpeed = runSpeed;
+          this.narutoYaw = dampAngle(this.narutoYaw, Math.atan2(dx, dz), 12, dt);
+        } else {
+          // Pick next patrol waypoint around the kitchen
+          const pick = patrolSpots[Math.floor(Math.random() * patrolSpots.length)];
+          this.narutoTarget.set(pick.x, 0, pick.z);
+          this.narutoWaitTimer = 1.6 + Math.random() * 1.6;
+          const quips = [
+            'Believe it!',
+            'Dattebayo!',
+            'Ninja sink patrol!',
+            'Where is the ramen?',
+            'Watching Vivian!',
+          ];
+          this.narutoThought = quips[Math.floor(Math.random() * quips.length)];
+        }
+      }
+    }
+
+    this.narutoRig.root.position.copy(this.narutoPos);
+    this.narutoRig.root.rotation.y = this.narutoYaw;
+    this.animateNarutoRig(
+      this.narutoRig,
+      this.narutoSpeed,
+      this.elapsed,
+      showRasengan,
+      handSignPose,
+      dt
+    );
+  }
+
+  private vaporizePuddlesNear(origin: THREE.Vector3, radius: number): number {
+    let count = 0;
+    for (let i = this.puddles.length - 1; i >= 0; i--) {
+      const p = this.puddles[i];
+      if (origin.distanceTo(p.pos) <= radius) {
+        this.spawnSmokeBurst(p.pos.x, 0.25, p.pos.z, 6);
+        this.scene.remove(p.mesh);
+        p.mesh.geometry.dispose();
+        (p.mesh.material as THREE.Material).dispose();
+        this.puddles.splice(i, 1);
+        this.puddlesWiped++;
+        count++;
+      }
+    }
+    return count;
+  }
+
+  private animateNarutoRig(
+    rig: NarutoRig,
+    speed: number,
+    time: number,
+    showRasengan: boolean,
+    handSignPose: boolean,
+    dt: number
+  ): void {
+    const running = speed > 0.35;
+    if (running) {
+      this.narutoWalkPhase += dt * (speed * 3.4);
+    }
+
+    const legSwing = running ? Math.sin(this.narutoWalkPhase) * 0.92 : 0;
+    rig.leftLeg.rotation.x = THREE.MathUtils.damp(rig.leftLeg.rotation.x, legSwing, 16, dt);
+    rig.rightLeg.rotation.x = THREE.MathUtils.damp(rig.rightLeg.rotation.x, -legSwing, 16, dt);
+
+    // Iconic Naruto Run! Torso leaned steeply forward + BOTH arms swept straight back!
+    if (running) {
+      rig.bodyPivot.rotation.x = THREE.MathUtils.damp(rig.bodyPivot.rotation.x, 0.44, 12, dt);
+      rig.bodyPivot.position.y = Math.abs(Math.sin(this.narutoWalkPhase)) * 0.085;
+      rig.leftArm.rotation.x = THREE.MathUtils.damp(rig.leftArm.rotation.x, 1.18, 14, dt);
+      rig.leftArm.rotation.z = THREE.MathUtils.damp(rig.leftArm.rotation.z, -0.32, 12, dt);
+      // If charging Rasengan while sprinting, keep right arm swept back glowing!
+      rig.rightArm.rotation.x = THREE.MathUtils.damp(rig.rightArm.rotation.x, 1.12, 14, dt);
+      rig.rightArm.rotation.z = THREE.MathUtils.damp(rig.rightArm.rotation.z, 0.34, 12, dt);
+    } else if (handSignPose) {
+      // Crossed Shadow Clone Jutsu hand-sign pose!
+      rig.bodyPivot.rotation.x = THREE.MathUtils.damp(rig.bodyPivot.rotation.x, 0.06, 12, dt);
+      rig.bodyPivot.position.y = THREE.MathUtils.damp(rig.bodyPivot.position.y, 0.02, 12, dt);
+      rig.leftArm.rotation.x = THREE.MathUtils.damp(rig.leftArm.rotation.x, -1.25, 14, dt);
+      rig.rightArm.rotation.x = THREE.MathUtils.damp(rig.rightArm.rotation.x, -1.25, 14, dt);
+      rig.leftArm.rotation.z = THREE.MathUtils.damp(rig.leftArm.rotation.z, 0.55, 14, dt);
+      rig.rightArm.rotation.z = THREE.MathUtils.damp(rig.rightArm.rotation.z, -0.55, 14, dt);
+    } else if (showRasengan) {
+      // Hero Rasengan thrust pose!
+      rig.bodyPivot.rotation.x = THREE.MathUtils.damp(rig.bodyPivot.rotation.x, 0.14, 10, dt);
+      rig.bodyPivot.position.y = Math.sin(time * 6) * 0.025;
+      rig.rightArm.rotation.x = THREE.MathUtils.damp(rig.rightArm.rotation.x, -1.32, 12, dt);
+      rig.rightArm.rotation.z = THREE.MathUtils.damp(rig.rightArm.rotation.z, -0.1, 10, dt);
+      rig.leftArm.rotation.x = THREE.MathUtils.damp(rig.leftArm.rotation.x, 0.35, 10, dt);
+      rig.leftArm.rotation.z = THREE.MathUtils.damp(rig.leftArm.rotation.z, -0.35, 10, dt);
+    } else {
+      // Energetic ninja ready bounce
+      rig.bodyPivot.rotation.x = THREE.MathUtils.damp(rig.bodyPivot.rotation.x, 0.05, 10, dt);
+      rig.bodyPivot.position.y = Math.abs(Math.sin(time * 4.2)) * 0.035;
+      rig.leftArm.rotation.x = THREE.MathUtils.damp(rig.leftArm.rotation.x, -0.22, 10, dt);
+      rig.rightArm.rotation.x = THREE.MathUtils.damp(rig.rightArm.rotation.x, -0.22, 10, dt);
+      rig.leftArm.rotation.z = THREE.MathUtils.damp(rig.leftArm.rotation.z, -0.18, 10, dt);
+      rig.rightArm.rotation.z = THREE.MathUtils.damp(rig.rightArm.rotation.z, 0.18, 10, dt);
+    }
+
+    // Fluttering Konoha headband ribbons whip back dramatically during Naruto-run!
+    const tailLift = running ? 1.35 : 0.65;
+    rig.bandTailLeft.rotation.x = tailLift + Math.sin(time * (running ? 24 : 7)) * 0.25;
+    rig.bandTailRight.rotation.x = tailLift + 0.1 + Math.cos(time * (running ? 26 : 6.5)) * 0.25;
+
+    // Glowing swirling Rasengan chakra sphere animation!
+    rig.rasenganGroup.visible = showRasengan;
+    if (showRasengan) {
+      rig.rasenganRingA.rotation.x += dt * 16;
+      rig.rasenganRingA.rotation.y += dt * 12;
+      rig.rasenganRingB.rotation.y -= dt * 18;
+      rig.rasenganRingB.rotation.z += dt * 14;
+      const pulse = 0.94 + Math.sin(time * 24) * 0.12;
+      rig.rasenganGroup.scale.setScalar(pulse);
+    }
   }
 
   private spawnPuddleNearSink(): void {
@@ -1980,6 +2518,14 @@ export class SinkPatrolEngine {
       faucetRunning: this.faucetRunning,
       snackCooldown: Math.min(1, this.snackCooldown / 5.5),
       dashCooldown: Math.min(1, this.dashCooldown / 2.6),
+      narutoMode: this.narutoMode,
+      narutoCooldown: this.narutoMode ? Math.min(1, this.narutoCooldown / 11.0) : 0,
+      narutoActive:
+        this.narutoMode &&
+        (this.narutoState === 'rushing_vivian' ||
+          this.narutoState === 'clone_show' ||
+          this.narutoState === 'rasengan_dry'),
+      narutoThought: this.narutoMode ? this.narutoThought : '',
       contextAction: ctx.kind,
       contextLabel: ctx.label,
       calloutText: this.calloutText,
@@ -1989,6 +2535,9 @@ export class SinkPatrolEngine {
       sinkScreenPos: this.projectWorld(this.kitchen.sinkCenter, 0.85),
       rugScreenPos: this.projectWorld(this.kitchen.rugCenter, 0.65),
       computerScreenPos: this.projectWorld(this.kitchen.computerDeskPos, 0.72),
+      narutoScreenPos: this.narutoMode
+        ? this.projectWorld(this.narutoRig.root.position, 2.02)
+        : { x: 50, y: 50, visible: false },
     });
   }
 

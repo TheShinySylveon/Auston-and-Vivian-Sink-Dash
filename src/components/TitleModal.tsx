@@ -1,13 +1,15 @@
 import React, { useState } from 'react';
-import { Play, RotateCcw, Trophy } from 'lucide-react';
+import { Flame, Play, RotateCcw, Trophy } from 'lucide-react';
 import { PHOTO_AUSTON_URL, PHOTO_TOGETHER_URL } from '../game/kitchen';
 import { GameMode, HudSnapshot } from '../game/types';
 
 interface TitleModalProps {
   hud: HudSnapshot;
   selectedMode: GameMode;
+  narutoMode: boolean;
   isCompactLandscape: boolean;
   onSelectMode: (mode: GameMode) => void;
+  onToggleNarutoMode: () => void;
   onStart: (mode: GameMode) => void;
   onResume: () => void;
   onReturnToTitle: () => void;
@@ -23,8 +25,10 @@ function getDadRank(score: number, victory: boolean): string {
 export const TitleModal: React.FC<TitleModalProps> = ({
   hud,
   selectedMode,
+  narutoMode,
   isCompactLandscape,
   onSelectMode,
+  onToggleNarutoMode,
   onStart,
   onResume,
   onReturnToTitle,
@@ -337,8 +341,41 @@ export const TitleModal: React.FC<TitleModalProps> = ({
                 </button>
               </div>
 
+              {/* Compact Naruto Mode Toggle */}
+              <button
+                type="button"
+                role="switch"
+                aria-checked={narutoMode}
+                onClick={onToggleNarutoMode}
+                className={`mt-2 flex items-center justify-between gap-2 rounded-xl border px-2.5 py-1.5 text-left transition-colors ${
+                  narutoMode
+                    ? 'bg-orange-500/18 border-orange-400/55 text-orange-200'
+                    : 'bg-white/6 border-white/10 text-[#c4bab0] hover:bg-white/10'
+                }`}
+              >
+                <span className="flex items-center gap-1.5 min-w-0">
+                  <Flame
+                    className={`h-3.5 w-3.5 shrink-0 ${
+                      narutoMode ? 'text-orange-400' : 'text-[#9b9186]'
+                    }`}
+                  />
+                  <span className="text-[11px] font-bold truncate">Naruto Mode</span>
+                </span>
+                <span
+                  className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors ${
+                    narutoMode ? 'bg-orange-500' : 'bg-white/20'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-3 w-3 rounded-full bg-white shadow transition-transform ${
+                      narutoMode ? 'translate-x-3.5' : 'translate-x-0.5'
+                    }`}
+                  />
+                </span>
+              </button>
+
               {hud.bestScore > 0 && (
-                <div className="mt-2 text-center text-[11px] text-[#b8afa4]">
+                <div className="mt-1.5 text-center text-[11px] text-[#b8afa4]">
                   Best Score{' '}
                   <span className="font-mono-num font-bold text-amber-300">
                     {hud.bestScore}
@@ -349,14 +386,16 @@ export const TitleModal: React.FC<TitleModalProps> = ({
               <button
                 type="button"
                 onClick={() => onStart(selectedMode)}
-                className="mt-2.5 flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-amber-400 px-4 py-2.5 font-display text-base font-bold text-slate-950 hover:bg-amber-300 active:scale-[0.98] transition-transform"
+                className="mt-2 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-amber-400 px-4 py-2 font-display text-base font-bold text-slate-950 hover:bg-amber-300 active:scale-[0.98] transition-transform"
               >
                 <Play className="h-4 w-4 fill-current" />
                 <span>Start Game</span>
               </button>
 
-              <p className="mt-2 text-center text-[10px] leading-tight text-[#aba196]">
-                Left thumb moves · Right buttons Scoop, Snack &amp; Dash
+              <p className="mt-1.5 text-center text-[10px] leading-tight text-[#aba196]">
+                {narutoMode
+                  ? 'Left thumb moves · Right buttons Scoop, Snack, Dash & Naruto'
+                  : 'Left thumb moves · Right buttons Scoop, Snack & Dash'}
               </p>
             </div>
           </div>
@@ -422,8 +461,8 @@ export const TitleModal: React.FC<TitleModalProps> = ({
           </div>
         </div>
 
-        {/* Mode Segmented Control */}
-        <div className="mt-6 flex items-center justify-between gap-4 border-t border-white/10 pt-5">
+        {/* Mode Segmented Control + Best Score */}
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-5">
           <div className="flex items-center gap-1 rounded-xl bg-white/8 p-1">
             <button
               type="button"
@@ -456,6 +495,60 @@ export const TitleModal: React.FC<TitleModalProps> = ({
           )}
         </div>
 
+        {/* Naruto Mode Toggle Row */}
+        <button
+          type="button"
+          role="switch"
+          aria-checked={narutoMode}
+          onClick={onToggleNarutoMode}
+          className={`mt-3.5 flex w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-amber-300 ${
+            narutoMode
+              ? 'bg-orange-500/15 border-orange-400/50 hover:bg-orange-500/20'
+              : 'bg-white/5 border-white/10 hover:bg-white/10'
+          }`}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div
+              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
+                narutoMode
+                  ? 'bg-orange-500 text-slate-950'
+                  : 'bg-white/10 text-[#a99f95]'
+              }`}
+            >
+              <Flame className="h-4 w-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-bold text-[#fffaf2]">Naruto Mode</span>
+                <span
+                  className={`text-[11px] font-semibold ${
+                    narutoMode ? 'text-orange-300' : 'text-[#9b9186]'
+                  }`}
+                >
+                  {narutoMode ? 'ON' : 'OFF'}
+                </span>
+              </div>
+              <p className="text-xs text-[#bdb3a8] truncate">
+                {narutoMode
+                  ? 'Naruto patrols the kitchen with Shadow Clones & Rasengan.'
+                  : 'Classic Auston vs. Vivian kitchen chase without Naruto.'}
+              </p>
+            </div>
+          </div>
+
+          <span
+            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+              narutoMode ? 'bg-orange-500' : 'bg-white/20'
+            }`}
+          >
+            <span
+              className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${
+                narutoMode ? 'translate-x-6' : 'translate-x-1'
+              }`}
+            />
+          </span>
+        </button>
+
         {/* Concise Controls Reference */}
         <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-[#b8afa4]">
           <span>
@@ -473,6 +566,14 @@ export const TitleModal: React.FC<TitleModalProps> = ({
           <span>
             <strong className="text-[#f3ece2]">Dash / Shift</strong> Sprint
           </span>
+          {narutoMode && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span>
+                <strong className="text-orange-300">Naruto / R</strong> Shadow Clone &amp; Rasengan
+              </span>
+            </>
+          )}
         </div>
 
         <button
