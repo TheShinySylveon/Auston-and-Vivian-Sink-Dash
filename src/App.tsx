@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { GameHUD } from './components/GameHUD';
+import { OrientationGate } from './components/OrientationGate';
 import { TitleModal } from './components/TitleModal';
 import { SinkPatrolEngine } from './game/engine';
 import { CameraPreset, GameMode, HudSnapshot } from './game/types';
@@ -45,9 +46,45 @@ const INITIAL_HUD: HudSnapshot = {
   computerScreenPos: { x: 18, y: 72, visible: false },
 };
 
+interface ViewportMetrics {
+  width: number;
+  height: number;
+  isTouchDevice: boolean;
+  isPhoneSized: boolean;
+  isPortrait: boolean;
+}
+
+function readViewportMetrics(hasSeenTouch: boolean): ViewportMetrics {
+  if (typeof window === 'undefined') {
+    return {
+      width: 1280,
+      height: 720,
+      isTouchDevice: false,
+      isPhoneSized: false,
+      isPortrait: false,
+    };
+  }
+  const width = Math.round(window.visualViewport?.width || window.innerWidth);
+  const height = Math.round(window.visualViewport?.height || window.innerHeight);
+  const coarse = window.matchMedia('(pointer: coarse)').matches;
+  const maxTouch = navigator.maxTouchPoints > 0 || 'ontouchstart' in window;
+  const minDim = Math.min(width, height);
+  const maxDim = Math.max(width, height);
+  const isPhoneSized = minDim <= 540 && maxDim <= 1024;
+  const isTouchDevice = hasSeenTouch || coarse || (maxTouch && maxDim <= 1180) || isPhoneSized;
+  return {
+    width,
+    height,
+    isTouchDevice,
+    isPhoneSized,
+    isPortrait: height > width,
+  };
+}
+
 export default function App() {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<SinkPatrolEngine | null>(null);
+  const seenTouchRef = useRef(false);
 
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
   const [selectedMode, setSelectedMode] = useState<GameMode>('shift');
@@ -55,28 +92,61 @@ export default function App() {
   const [musicEnabled, setMusicEnabled] = useState(true);
   const [cameraPreset, setCameraPreset] = useState<CameraPreset>('kitchen');
   const [webglLost, setWebglLost] = useState(false);
-  const [isTouchMode, setIsTouchMode] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    return (
-      window.matchMedia('(pointer: coarse)').matches ||
-      window.innerWidth < 900 ||
-      'ontouchstart' in window
-    );
-  });
+  const [viewport, setViewport] = useState<ViewportMetrics>(() =>
+    readViewportMetrics(false)
+  );
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  const canFullscreen =
+    typeof document !== 'undefined' &&
+    Boolean(document.documentElement.requestFullscreen) &&
+    document.fullscreenEnabled !== false;
+
+  // Enforce landscape on phones / narrow touch screens when held vertically
+  const requiresLandscapeRotation =
+    (viewport.isTouchDevice || viewport.isPhoneSized) &&
+    viewport.isPortrait &&
+    Math.min(viewport.width, viewport.height) <= 640;
+
+  const isCompactLandscape =
+    !viewport.isPortrait &&
+    viewport.height <= 520 &&
+    (viewport.isTouchDevice || viewport.isPhoneSized);
 
   useEffect(() => {
-    const updateTouchMode = () => {
-      const coarse = window.matchMedia('(pointer: coarse)').matches;
-      setIsTouchMode((prev) => prev || coarse || window.innerWidth < 900);
+    const syncViewport = () => {
+      setViewport(readViewportMetrics(seenTouchRef.current));
     };
-    const onFirstTouch = () => setIsTouchMode(true);
-    window.addEventListener('resize', updateTouchMode);
+    const onFirstTouch = () => {
+      seenTouchRef.current = true;
+      syncViewport();
+    };
+    const onFullscreenChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+      syncViewport();
+    };
+
+    window.addEventListener('resize', syncViewport);
+    window.addEventListener('orientationchange', syncViewport);
+    window.visualViewport?.addEventListener('resize', syncViewport);
     window.addEventListener('touchstart', onFirstTouch, { passive: true, once: true });
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+
     return () => {
-      window.removeEventListener('resize', updateTouchMode);
+      window.removeEventListener('resize', syncViewport);
+      window.removeEventListener('orientationchange', syncViewport);
+      window.visualViewport?.removeEventListener('resize', syncViewport);
       window.removeEventListener('touchstart', onFirstTouch);
+      document.removeEventListener('fullscreenchange', onFullscreenChange);
     };
   }, []);
+
+  // Automatically pause active shift if the user rotates their phone back to portrait
+  useEffect(() => {
+    if (requiresLandscapeRotation) {
+      engineRef.current?.pauseIfPlaying();
+    }
+  }, [requiresLandscapeRotation]);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -95,10 +165,48 @@ export default function App() {
     };
   }, []);
 
-  const handleStart = useCallback((mode: GameMode) => {
-    setSelectedMode(mode);
-    engineRef.current?.startGame(mode);
+  const requestLandscapeLock = useCallback(async (): Promise<boolean> => {
+    let locked = false;
+    try {
+      if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+        await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+      }
+    } catch {
+      // iOS Safari or iframe permissions may decline fullscreen
+    }
+    try {
+      const orientation = screen.orientation as ScreenOrientation & {
+        lock?: (mode: string) => Promise<void>;
+      };
+      if (orientation?.lock) {
+        await orientation.lock('landscape');
+        locked = true;
+      }
+    } catch {
+      // Fallback: user rotates phone physically
+    }
+    setViewport(readViewportMetrics(seenTouchRef.current));
+    return locked || window.innerWidth > window.innerHeight;
   }, []);
+
+  const handleToggleFullscreen = useCallback(() => {
+    if (document.fullscreenElement) {
+      document.exitFullscreen?.().catch(() => {});
+    } else {
+      void requestLandscapeLock();
+    }
+  }, [requestLandscapeLock]);
+
+  const handleStart = useCallback(
+    (mode: GameMode) => {
+      setSelectedMode(mode);
+      if (viewport.isTouchDevice || viewport.isPhoneSized) {
+        void requestLandscapeLock();
+      }
+      engineRef.current?.startGame(mode);
+    },
+    [viewport.isTouchDevice, viewport.isPhoneSized, requestLandscapeLock]
+  );
 
   const handleToggleMute = useCallback(() => {
     setMuted((prev) => {
@@ -146,7 +254,7 @@ export default function App() {
   }, []);
 
   return (
-    <main className="relative h-[100dvh] w-screen overflow-hidden bg-[#181412] touch-none select-none">
+    <main className="fixed inset-0 h-[100dvh] w-[100dvw] overflow-hidden bg-[#181412] touch-none select-none">
       {/* Dedicated isolated WebGL canvas mount */}
       <div
         ref={mountRef}
@@ -181,12 +289,16 @@ export default function App() {
         muted={muted}
         musicEnabled={musicEnabled}
         cameraPreset={cameraPreset}
-        isTouchMode={isTouchMode}
+        isTouchMode={viewport.isTouchDevice}
+        isCompactLandscape={isCompactLandscape}
+        canFullscreen={canFullscreen}
+        isFullscreen={isFullscreen}
         onMoveInput={handleMoveInput}
         onPrimaryAction={handlePrimaryAction}
         onTossSnack={handleTossSnack}
         onDash={handleDash}
         onCycleCamera={handleCycleCamera}
+        onToggleFullscreen={handleToggleFullscreen}
         onToggleMute={handleToggleMute}
         onToggleMusic={handleToggleMusic}
         onTogglePause={handleTogglePause}
@@ -196,10 +308,17 @@ export default function App() {
       <TitleModal
         hud={hud}
         selectedMode={selectedMode}
+        isCompactLandscape={isCompactLandscape}
         onSelectMode={setSelectedMode}
         onStart={handleStart}
         onResume={handleTogglePause}
         onReturnToTitle={handleReturnToTitle}
+      />
+
+      {/* Forced Landscape Gate when phone is held vertically */}
+      <OrientationGate
+        visible={requiresLandscapeRotation}
+        onRequestLandscape={requestLandscapeLock}
       />
     </main>
   );

@@ -157,6 +157,9 @@ export class SinkPatrolEngine {
   private vivianWalkPhase = 0;
   private lastVivianStepCount = 0;
 
+  private viewportWidth = 320;
+  private viewportHeight = 240;
+  private resizeObserver: ResizeObserver | null = null;
   private boundResize: () => void;
   private boundKeyDown: (e: KeyboardEvent) => void;
   private boundKeyUp: (e: KeyboardEvent) => void;
@@ -205,9 +208,11 @@ export class SinkPatrolEngine {
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
-    const width = Math.max(container.clientWidth, 320);
-    const height = Math.max(container.clientHeight, 240);
-    this.renderer.setSize(width, height);
+    const width = Math.max(container.clientWidth || window.innerWidth, 320);
+    const height = Math.max(container.clientHeight || window.innerHeight, 240);
+    this.viewportWidth = width;
+    this.viewportHeight = height;
+    this.renderer.setSize(width, height, false);
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
@@ -216,19 +221,19 @@ export class SinkPatrolEngine {
     // 3. Scene & Studio RoomEnvironment reflections
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x231d19);
-    this.scene.fog = new THREE.Fog(0x231d19, 17, 32);
+    this.scene.fog = new THREE.Fog(0x231d19, 17, 34);
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
     this.scene.environment = this.envRT.texture;
     pmrem.dispose();
 
-    // 4. Camera (widen FOV slightly on narrow portrait phones so the whole kitchen stays framed!)
+    // 4. Camera (dynamically adjusts vertical FOV across ultra-wide phones & tablets)
     const initialAspect = width / height;
-    const initialFov = initialAspect < 1 ? Math.min(62, 42 + (1 - initialAspect) * 34) : 42;
-    this.camera = new THREE.PerspectiveCamera(initialFov, initialAspect, 0.1, 60);
-    this.camera.position.set(0.4, 8.6, 9.6);
-    _camLookCurrent.set(0, 0.7, -0.8);
+    const initialFov = this.computeOptimalFov(width, height);
+    this.camera = new THREE.PerspectiveCamera(initialFov, initialAspect, 0.1, 65);
+    this.camera.position.set(0.4, 8.8, 9.8);
+    _camLookCurrent.set(0, 0.7, -0.7);
     this.camera.lookAt(_camLookCurrent);
 
     // 5. Three-Point Sunlit Kitchen Lighting Rig
@@ -385,6 +390,12 @@ export class SinkPatrolEngine {
     };
 
     window.addEventListener('resize', this.boundResize);
+    window.addEventListener('orientationchange', this.boundResize);
+    window.visualViewport?.addEventListener('resize', this.boundResize);
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(() => this.handleResize());
+      this.resizeObserver.observe(this.container);
+    }
     window.addEventListener('keydown', this.boundKeyDown);
     window.addEventListener('keyup', this.boundKeyUp);
     this.renderer.domElement.addEventListener('pointerdown', this.boundPointerDown);
@@ -459,6 +470,12 @@ export class SinkPatrolEngine {
       this.sound.startMusic();
       this.clock.getDelta();
       this.emitHud();
+    }
+  }
+
+  public pauseIfPlaying(): void {
+    if (this.phase === 'playing') {
+      this.togglePause();
     }
   }
 
@@ -714,15 +731,39 @@ export class SinkPatrolEngine {
     this.calloutTimer = 3.0;
   }
 
+  private computeOptimalFov(width: number, height: number): number {
+    const aspect = width / Math.max(height, 1);
+    const isCompactLandscape = height <= 520 && aspect >= 1.15;
+
+    if (aspect < 1.35) {
+      // Preserve generous horizontal coverage on narrow/square screens
+      const targetHalfHorizontal = THREE.MathUtils.degToRad(34);
+      const neededVFov = THREE.MathUtils.radToDeg(
+        2 * Math.atan(Math.tan(targetHalfHorizontal) / Math.max(aspect, 0.55))
+      );
+      return THREE.MathUtils.clamp(neededVFov, 44, 62);
+    }
+
+    // Ultra-wide phone screens (19.5:9 / 20:9) need extra vertical FOV so the
+    // sink back wall and foreground rug/desk never get clipped top & bottom
+    const wideBonus = aspect > 1.7 ? Math.min(8, (aspect - 1.7) * 14) : 0;
+    const compactBonus = isCompactLandscape ? 3.5 : 0;
+    return THREE.MathUtils.clamp(42 + wideBonus + compactBonus, 42, 53);
+  }
+
   private handleResize(): void {
     if (this.disposed) return;
-    const width = Math.max(this.container.clientWidth, 320);
-    const height = Math.max(this.container.clientHeight, 240);
+    const rect = this.container.getBoundingClientRect();
+    const width = Math.max(Math.round(rect.width || window.innerWidth), 320);
+    const height = Math.max(Math.round(rect.height || window.innerHeight), 240);
+    this.viewportWidth = width;
+    this.viewportHeight = height;
+
     const aspect = width / height;
     this.camera.aspect = aspect;
-    this.camera.fov = aspect < 1 ? Math.min(62, 42 + (1 - aspect) * 34) : 42;
+    this.camera.fov = this.computeOptimalFov(width, height);
     this.camera.updateProjectionMatrix();
-    this.renderer.setSize(width, height);
+    this.renderer.setSize(width, height, false);
     this.renderer.setPixelRatio(
       this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2)
     );
@@ -858,8 +899,13 @@ export class SinkPatrolEngine {
       this.vivianRig.root.rotation.y = -2.2 + Math.sin(t * 1.4) * 0.45;
       this.animateVivianRig(0.4, t, 'plotting', 0, dt);
 
-      _camTargetPos.set(Math.sin(t * 0.22) * 2.2, 6.8, 9.2);
-      _camLookTarget.set(0, 0.85, -0.7);
+      const isCompact = this.viewportHeight <= 520;
+      _camTargetPos.set(
+        Math.sin(t * 0.22) * (isCompact ? 1.6 : 2.2),
+        isCompact ? 8.2 : 6.8,
+        isCompact ? 10.6 : 9.2
+      );
+      _camLookTarget.set(0, isCompact ? 0.65 : 0.85, -0.65);
       this.camera.position.lerp(_camTargetPos, 1 - Math.exp(-3 * dt));
       _camLookCurrent.lerp(_camLookTarget, 1 - Math.exp(-3 * dt));
       this.camera.lookAt(_camLookCurrent);
@@ -1581,26 +1627,37 @@ export class SinkPatrolEngine {
   private updateCamera(dt: number): void {
     const midX = THREE.MathUtils.lerp(this.austonPos.x, this.vivianAI.position.x, 0.28);
     const midZ = THREE.MathUtils.lerp(this.austonPos.z, this.vivianAI.position.z, 0.28);
-    const portraitPull = this.camera.aspect < 1 ? (1 - this.camera.aspect) * 3.2 : 0;
+    const aspect = this.camera.aspect;
+    const isCompactLandscape = this.viewportHeight <= 520 && aspect >= 1.15;
+    const portraitPull = aspect < 1 ? (1 - aspect) * 3.4 : 0;
+    const compactPull = isCompactLandscape ? 1.35 : 0;
 
     if (this.cameraPreset === 'kitchen') {
       _camTargetPos.set(
-        THREE.MathUtils.clamp(midX * 0.48, -2.1, 2.1),
-        7.8 + portraitPull * 0.75,
-        8.6 + midZ * 0.24 + portraitPull
+        THREE.MathUtils.clamp(midX * (isCompactLandscape ? 0.32 : 0.46), -2.0, 2.0),
+        7.9 + portraitPull * 0.75 + compactPull * 1.05,
+        8.7 + midZ * (isCompactLandscape ? 0.16 : 0.24) + portraitPull + compactPull * 1.1
       );
-      _camLookTarget.set(midX * 0.35, 0.75, -0.7 + midZ * 0.22);
+      _camLookTarget.set(
+        midX * (isCompactLandscape ? 0.22 : 0.34),
+        isCompactLandscape ? 0.45 : 0.72,
+        -0.55 + midZ * (isCompactLandscape ? 0.14 : 0.2)
+      );
     } else if (this.cameraPreset === 'close') {
       _camTargetPos.set(
-        this.austonPos.x * 0.78,
-        5.2 + portraitPull * 0.5,
-        this.austonPos.z + 5.6 + portraitPull * 0.7
+        this.austonPos.x * 0.76,
+        5.3 + portraitPull * 0.5 + compactPull * 0.8,
+        this.austonPos.z + 5.7 + portraitPull * 0.7 + compactPull * 0.95
       );
-      _camLookTarget.set(this.austonPos.x * 0.65, 0.95, this.austonPos.z - 0.9);
+      _camLookTarget.set(this.austonPos.x * 0.65, 0.85, this.austonPos.z - 0.85);
     } else {
-      // Tactical overhead stealth view — awesome for watching Vivian flank around the island!
-      _camTargetPos.set(0, 12.2 + portraitPull * 1.1, 4.8 + portraitPull * 0.4);
-      _camLookTarget.set(0, 0.2, -0.6);
+      // Tactical overhead stealth view — shows the entire kitchen including sink, rug & desk
+      _camTargetPos.set(
+        0,
+        12.4 + portraitPull * 1.1 + compactPull * 0.9,
+        4.7 + portraitPull * 0.4 + compactPull * 0.25
+      );
+      _camLookTarget.set(0, 0.2, -0.5);
     }
 
     if (this.shakeIntensity > 0.004) {
@@ -1941,6 +1998,10 @@ export class SinkPatrolEngine {
     clearTimeout(this.frameId);
 
     window.removeEventListener('resize', this.boundResize);
+    window.removeEventListener('orientationchange', this.boundResize);
+    window.visualViewport?.removeEventListener('resize', this.boundResize);
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
     window.removeEventListener('keydown', this.boundKeyDown);
     window.removeEventListener('keyup', this.boundKeyUp);
     this.renderer.domElement.removeEventListener('pointerdown', this.boundPointerDown);
