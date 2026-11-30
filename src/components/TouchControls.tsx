@@ -5,6 +5,7 @@ import { ContextActionKind, HudSnapshot } from '../game/types';
 interface TouchControlsProps {
   hud: HudSnapshot;
   isCompactLandscape: boolean;
+  isVirtualLandscape: boolean;
   onMoveInput: (x: number, y: number) => void;
   onPrimaryAction: () => void;
   onTossSnack: () => void;
@@ -26,6 +27,7 @@ const SHORT_ACTION_LABELS: Record<ContextActionKind, string> = {
 export const TouchControls: React.FC<TouchControlsProps> = ({
   hud,
   isCompactLandscape,
+  isVirtualLandscape,
   onMoveInput,
   onPrimaryAction,
   onTossSnack,
@@ -47,8 +49,11 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
     const rect = pad.getBoundingClientRect();
     const cx = rect.left + rect.width / 2;
     const cy = rect.top + rect.height / 2;
-    let dx = clientX - cx;
-    let dy = clientY - cy;
+    const rawDx = clientX - cx;
+    const rawDy = clientY - cy;
+    // When viewport is CSS-rotated 90deg clockwise, screen +Y is local +X and screen -X is local +Y
+    let dx = isVirtualLandscape ? rawDy : rawDx;
+    let dy = isVirtualLandscape ? -rawDx : rawDy;
     const dist = Math.hypot(dx, dy);
 
     if (dist > maxRadius) {
@@ -102,11 +107,11 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
       className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex items-end justify-between"
       style={{
         WebkitTouchCallout: 'none',
-        paddingLeft: 'max(0.85rem, env(safe-area-inset-left))',
-        paddingRight: 'max(0.85rem, env(safe-area-inset-right))',
+        paddingLeft: 'max(0.85rem, var(--safe-left))',
+        paddingRight: 'max(0.85rem, var(--safe-right))',
         paddingBottom: isCompactLandscape
-          ? 'max(0.55rem, env(safe-area-inset-bottom))'
-          : 'max(1rem, env(safe-area-inset-bottom))',
+          ? 'max(0.55rem, var(--safe-bottom))'
+          : 'max(1rem, var(--safe-bottom))',
       }}
     >
       {/* Left-Thumb Virtual Analog Joystick — compact & translucent on landscape phones */}

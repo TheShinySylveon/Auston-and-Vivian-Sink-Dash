@@ -10,14 +10,17 @@ export const OrientationGate: React.FC<OrientationGateProps> = ({
   visible,
   onRequestLandscape,
 }) => {
-  const [manualHint, setManualHint] = useState(false);
+  const [busy, setBusy] = useState(false);
 
   if (!visible) return null;
 
   const handleLockClick = async () => {
-    const locked = await onRequestLandscape();
-    if (!locked) {
-      setManualHint(true);
+    if (busy) return;
+    setBusy(true);
+    try {
+      await onRequestLandscape();
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -55,19 +58,18 @@ export const OrientationGate: React.FC<OrientationGateProps> = ({
 
         <button
           type="button"
+          disabled={busy}
           onClick={handleLockClick}
-          className="mt-6 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-amber-400 px-5 py-3 text-sm font-bold text-slate-950 hover:bg-amber-300 active:scale-[0.98] transition-transform"
+          className="mt-6 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-amber-400 px-5 py-3 text-sm font-bold text-slate-950 hover:bg-amber-300 active:scale-[0.98] disabled:opacity-75 transition-transform"
         >
           <Maximize2 className="h-4 w-4 shrink-0" />
-          <span>Enter Landscape Fullscreen</span>
+          <span>{busy ? 'Entering Landscape...' : 'Enter Landscape Fullscreen'}</span>
         </button>
 
-        {manualHint && (
-          <p className="mt-3 text-xs leading-relaxed text-amber-200/90">
-            Your browser doesn&apos;t allow automatic rotation lock. Turn off Portrait Orientation
-            Lock in your phone&apos;s quick settings and tilt sideways.
-          </p>
-        )}
+        <p className="mt-3 text-xs leading-relaxed text-[#9e9489]">
+          Works on iPhone &amp; Android even with Portrait Lock enabled — or simply tilt your phone
+          sideways.
+        </p>
       </div>
     </div>
   );

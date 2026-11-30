@@ -29,6 +29,7 @@ interface GameHUDProps {
   cameraPreset: CameraPreset;
   isTouchMode: boolean;
   isCompactLandscape: boolean;
+  isVirtualLandscape: boolean;
   canFullscreen: boolean;
   isFullscreen: boolean;
   onMoveInput: (x: number, y: number) => void;
@@ -63,6 +64,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   cameraPreset,
   isTouchMode,
   isCompactLandscape,
+  isVirtualLandscape,
   canFullscreen,
   isFullscreen,
   onMoveInput,
@@ -233,10 +235,10 @@ export const GameHUD: React.FC<GameHUDProps> = ({
         className="pointer-events-none fixed inset-x-0 top-0 z-20 flex flex-col items-center"
         style={{
           paddingTop: isCompactLandscape
-            ? 'max(0.3rem, env(safe-area-inset-top))'
-            : 'max(0.5rem, env(safe-area-inset-top))',
-          paddingLeft: 'max(0.5rem, env(safe-area-inset-left))',
-          paddingRight: 'max(0.5rem, env(safe-area-inset-right))',
+            ? 'max(0.3rem, var(--safe-top))'
+            : 'max(0.5rem, var(--safe-top))',
+          paddingLeft: 'max(0.5rem, var(--safe-left))',
+          paddingRight: 'max(0.5rem, var(--safe-right))',
         }}
       >
         <header
@@ -439,6 +441,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
         <TouchControls
           hud={hud}
           isCompactLandscape={isCompactLandscape}
+          isVirtualLandscape={isVirtualLandscape}
           onMoveInput={onMoveInput}
           onPrimaryAction={onPrimaryAction}
           onTossSnack={onTossSnack}

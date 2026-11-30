@@ -198,6 +198,7 @@ export class SinkPatrolEngine {
 
   private viewportWidth = 320;
   private viewportHeight = 240;
+  private virtualLandscape = false;
   private resizeObserver: ResizeObserver | null = null;
   private boundResize: () => void;
   private boundKeyDown: (e: KeyboardEvent) => void;
@@ -484,6 +485,7 @@ export class SinkPatrolEngine {
 
     window.addEventListener('resize', this.boundResize);
     window.addEventListener('orientationchange', this.boundResize);
+    screen.orientation?.addEventListener?.('change', this.boundResize);
     window.visualViewport?.addEventListener('resize', this.boundResize);
     if (typeof ResizeObserver !== 'undefined') {
       this.resizeObserver = new ResizeObserver(() => this.handleResize());
@@ -634,6 +636,12 @@ export class SinkPatrolEngine {
   public setMusicEnabled(enabled: boolean): void {
     this.sound.unlock();
     this.sound.setMusicEnabled(enabled);
+  }
+
+  public setVirtualLandscape(enabled: boolean): void {
+    this.virtualLandscape = enabled;
+    // Wait a frame so rotated container CSS dimensions are applied before resizing
+    requestAnimationFrame(() => this.handleResize());
   }
 
   public cycleCameraPreset(): CameraPreset {
@@ -911,9 +919,9 @@ export class SinkPatrolEngine {
 
   private handleResize(): void {
     if (this.disposed) return;
-    const rect = this.container.getBoundingClientRect();
-    const width = Math.max(Math.round(rect.width || window.innerWidth), 320);
-    const height = Math.max(Math.round(rect.height || window.innerHeight), 240);
+    // clientWidth/clientHeight return true un-rotated layout dimensions even in CSS virtual landscape
+    const width = Math.max(Math.round(this.container.clientWidth || window.innerWidth), 320);
+    const height = Math.max(Math.round(this.container.clientHeight || window.innerHeight), 240);
     this.viewportWidth = width;
     this.viewportHeight = height;
 
@@ -962,8 +970,16 @@ export class SinkPatrolEngine {
     this.sound.unlock();
 
     const rect = this.renderer.domElement.getBoundingClientRect();
-    this.pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-    this.pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+    if (this.virtualLandscape) {
+      // Canvas is rotated 90deg clockwise: screen +Y is local +X, screen -X is local +Y
+      const u = (e.clientY - rect.top) / Math.max(rect.height, 1);
+      const v = (rect.right - e.clientX) / Math.max(rect.width, 1);
+      this.pointerNdc.x = u * 2 - 1;
+      this.pointerNdc.y = -(v * 2 - 1);
+    } else {
+      this.pointerNdc.x = ((e.clientX - rect.left) / Math.max(rect.width, 1)) * 2 - 1;
+      this.pointerNdc.y = -((e.clientY - rect.top) / Math.max(rect.height, 1)) * 2 + 1;
+    }
 
     this.raycaster.setFromCamera(this.pointerNdc, this.camera);
     const hit = new THREE.Vector3();
@@ -2548,6 +2564,7 @@ export class SinkPatrolEngine {
 
     window.removeEventListener('resize', this.boundResize);
     window.removeEventListener('orientationchange', this.boundResize);
+    screen.orientation?.removeEventListener?.('change', this.boundResize);
     window.visualViewport?.removeEventListener('resize', this.boundResize);
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;

@@ -9,6 +9,14 @@ import { OrientationGate } from './components/OrientationGate';
 import { TitleModal } from './components/TitleModal';
 import { SinkPatrolEngine } from './game/engine';
 import { CameraPreset, GameMode, HudSnapshot } from './game/types';
+import {
+  addFullscreenChangeListener,
+  enterFullscreenSafe,
+  exitFullscreenSafe,
+  isFullscreenActive,
+  isNativeFullscreenSupported,
+  requestNativeLandscapeFullscreen,
+} from './utils/fullscreen';
 
 const INITIAL_HUD: HudSnapshot = {
   phase: 'title',
@@ -101,51 +109,68 @@ export default function App() {
   const [viewport, setViewport] = useState<ViewportMetrics>(() =>
     readViewportMetrics(false)
   );
-  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(() => isFullscreenActive());
+  const [virtualLandscape, setVirtualLandscape] = useState(false);
 
-  const canFullscreen =
-    typeof document !== 'undefined' &&
-    Boolean(document.documentElement.requestFullscreen) &&
-    document.fullscreenEnabled !== false;
+  // Virtual landscape only applies while the OS viewport is still physically portrait
+  const isVirtualLandscape = virtualLandscape && viewport.isPortrait;
+  const nativeFullscreenSupported = isNativeFullscreenSupported();
+  const canFullscreen = nativeFullscreenSupported || isVirtualLandscape;
+  const isFullscreenDisplay = isFullscreen || isVirtualLandscape;
 
   // Enforce landscape on phones / narrow touch screens when held vertically
+  // (unless the user already entered Virtual Landscape Mode)
   const requiresLandscapeRotation =
     (viewport.isTouchDevice || viewport.isPhoneSized) &&
     viewport.isPortrait &&
+    !isVirtualLandscape &&
     Math.min(viewport.width, viewport.height) <= 640;
 
+  const effectiveHeight = isVirtualLandscape ? viewport.width : viewport.height;
   const isCompactLandscape =
-    !viewport.isPortrait &&
-    viewport.height <= 520 &&
+    (!viewport.isPortrait || isVirtualLandscape) &&
+    effectiveHeight <= 520 &&
     (viewport.isTouchDevice || viewport.isPhoneSized);
 
   useEffect(() => {
     const syncViewport = () => {
-      setViewport(readViewportMetrics(seenTouchRef.current));
+      const next = readViewportMetrics(seenTouchRef.current);
+      setViewport(next);
+      // Automatically hand off from virtual rotation when phone physically rotates sideways
+      if (!next.isPortrait) {
+        setVirtualLandscape(false);
+      }
     };
     const onFirstTouch = () => {
       seenTouchRef.current = true;
       syncViewport();
     };
     const onFullscreenChange = () => {
-      setIsFullscreen(Boolean(document.fullscreenElement));
+      setIsFullscreen(isFullscreenActive());
       syncViewport();
     };
 
     window.addEventListener('resize', syncViewport);
     window.addEventListener('orientationchange', syncViewport);
+    screen.orientation?.addEventListener?.('change', syncViewport);
     window.visualViewport?.addEventListener('resize', syncViewport);
     window.addEventListener('touchstart', onFirstTouch, { passive: true, once: true });
-    document.addEventListener('fullscreenchange', onFullscreenChange);
+    const removeFsListener = addFullscreenChangeListener(onFullscreenChange);
 
     return () => {
       window.removeEventListener('resize', syncViewport);
       window.removeEventListener('orientationchange', syncViewport);
+      screen.orientation?.removeEventListener?.('change', syncViewport);
       window.visualViewport?.removeEventListener('resize', syncViewport);
       window.removeEventListener('touchstart', onFirstTouch);
-      document.removeEventListener('fullscreenchange', onFullscreenChange);
+      removeFsListener();
     };
   }, []);
+
+  // Keep Three.js engine aware of rotated CSS virtual landscape for sizing & raycasting
+  useEffect(() => {
+    engineRef.current?.setVirtualLandscape(isVirtualLandscape);
+  }, [isVirtualLandscape, viewport.width, viewport.height]);
 
   // Automatically pause active shift if the user rotates their phone back to portrait
   useEffect(() => {
@@ -172,36 +197,42 @@ export default function App() {
   }, []);
 
   const requestLandscapeLock = useCallback(async (): Promise<boolean> => {
-    let locked = false;
-    try {
-      if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
-        await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
-      }
-    } catch {
-      // iOS Safari or iframe permissions may decline fullscreen
+    const result = await requestNativeLandscapeFullscreen(document.documentElement);
+    setIsFullscreen(result.nativeFullscreen);
+    const nextViewport = readViewportMetrics(seenTouchRef.current);
+    setViewport(nextViewport);
+
+    if (result.nativeLandscape || !nextViewport.isPortrait) {
+      setVirtualLandscape(false);
+      return true;
     }
-    try {
-      const orientation = screen.orientation as ScreenOrientation & {
-        lock?: (mode: string) => Promise<void>;
-      };
-      if (orientation?.lock) {
-        await orientation.lock('landscape');
-        locked = true;
-      }
-    } catch {
-      // Fallback: user rotates phone physically
-    }
-    setViewport(readViewportMetrics(seenTouchRef.current));
-    return locked || window.innerWidth > window.innerHeight;
+
+    // Universal fallback for iOS Safari/Chrome, Portrait-Locked phones & restricted webviews:
+    // rotate the viewport into full-screen virtual landscape immediately so the button ALWAYS works!
+    setVirtualLandscape(true);
+    return true;
   }, []);
 
-  const handleToggleFullscreen = useCallback(() => {
-    if (document.fullscreenElement) {
-      document.exitFullscreen?.().catch(() => {});
-    } else {
-      void requestLandscapeLock();
+  const handleToggleFullscreen = useCallback(async () => {
+    if (isFullscreenActive()) {
+      await exitFullscreenSafe();
+      setIsFullscreen(false);
+      setVirtualLandscape(false);
+      setViewport(readViewportMetrics(seenTouchRef.current));
+      return;
     }
-  }, [requestLandscapeLock]);
+
+    if (isVirtualLandscape) {
+      setVirtualLandscape(false);
+      return;
+    }
+
+    if (nativeFullscreenSupported) {
+      const result = await requestNativeLandscapeFullscreen(document.documentElement);
+      setIsFullscreen(result.nativeFullscreen);
+      setViewport(readViewportMetrics(seenTouchRef.current));
+    }
+  }, [isVirtualLandscape, nativeFullscreenSupported]);
 
   const handleToggleNarutoMode = useCallback(() => {
     setNarutoMode((prev) => {
@@ -214,12 +245,27 @@ export default function App() {
   const handleStart = useCallback(
     (mode: GameMode) => {
       setSelectedMode(mode);
-      if (viewport.isTouchDevice || viewport.isPhoneSized) {
-        void requestLandscapeLock();
+      // On touch devices already in landscape, try native fullscreen quietly for max screen space
+      if (
+        (viewport.isTouchDevice || viewport.isPhoneSized) &&
+        !viewport.isPortrait &&
+        nativeFullscreenSupported &&
+        !isFullscreenActive()
+      ) {
+        void enterFullscreenSafe(document.documentElement).then((ok) => {
+          setIsFullscreen(ok);
+          setViewport(readViewportMetrics(seenTouchRef.current));
+        });
       }
       engineRef.current?.startGame(mode, narutoMode);
     },
-    [viewport.isTouchDevice, viewport.isPhoneSized, requestLandscapeLock, narutoMode]
+    [
+      viewport.isTouchDevice,
+      viewport.isPhoneSized,
+      viewport.isPortrait,
+      nativeFullscreenSupported,
+      narutoMode,
+    ]
   );
 
   const handleToggleMute = useCallback(() => {
@@ -271,76 +317,98 @@ export default function App() {
     engineRef.current?.setVirtualInput(x, y);
   }, []);
 
+  const mainStyle: React.CSSProperties | undefined = isVirtualLandscape
+    ? {
+        position: 'fixed',
+        top: '50%',
+        left: '50%',
+        width: `${viewport.height}px`,
+        height: `${viewport.width}px`,
+        transform: 'translate(-50%, -50%) rotate(90deg)',
+        transformOrigin: 'center center',
+      }
+    : undefined;
+
   return (
-    <main className="fixed inset-0 h-[100dvh] w-[100dvw] overflow-hidden bg-[#181412] touch-none select-none">
-      {/* Dedicated isolated WebGL canvas mount */}
-      <div
-        ref={mountRef}
-        className="h-full w-full cursor-pointer"
-        aria-label="Sink Patrol 3D Kitchen Viewport"
-      />
+    <>
+      <main
+        className={`fixed overflow-hidden bg-[#181412] touch-none select-none ${
+          isVirtualLandscape
+            ? 'virtual-landscape'
+            : 'inset-0 h-[100dvh] w-[100dvw]'
+        }`}
+        style={mainStyle}
+      >
+        {/* Dedicated isolated WebGL canvas mount */}
+        <div
+          ref={mountRef}
+          className="h-full w-full cursor-pointer"
+          aria-label="Sink Patrol 3D Kitchen Viewport"
+        />
 
-      {/* Graceful fallback if WebGL context drops */}
-      {webglLost && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#181412] p-6 text-center">
-          <div className="max-w-sm rounded-2xl bg-[#241f1c] p-6 border border-white/10">
-            <h2 className="font-display text-2xl font-bold text-[#fffaf2]">
-              3D Graphics Interrupted
-            </h2>
-            <p className="mt-2 text-sm text-[#c7beb4]">
-              Your browser paused WebGL rendering. Reload the page to jump back into the kitchen.
-            </p>
-            <button
-              type="button"
-              onClick={() => window.location.reload()}
-              className="mt-4 rounded-xl bg-amber-400 px-5 py-2.5 text-sm font-bold text-slate-950 hover:bg-amber-300"
-            >
-              Reload Game
-            </button>
+        {/* Graceful fallback if WebGL context drops */}
+        {webglLost && (
+          <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#181412] p-6 text-center">
+            <div className="max-w-sm rounded-2xl bg-[#241f1c] p-6 border border-white/10">
+              <h2 className="font-display text-2xl font-bold text-[#fffaf2]">
+                3D Graphics Interrupted
+              </h2>
+              <p className="mt-2 text-sm text-[#c7beb4]">
+                Your browser paused WebGL rendering. Reload the page to jump back into the kitchen.
+              </p>
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="mt-4 rounded-xl bg-amber-400 px-5 py-2.5 text-sm font-bold text-slate-950 hover:bg-amber-300"
+              >
+                Reload Game
+              </button>
+            </div>
           </div>
-        </div>
-      )}
+        )}
 
-      {/* Semantic HUD Overlay */}
-      <GameHUD
-        hud={hud}
-        muted={muted}
-        musicEnabled={musicEnabled}
-        cameraPreset={cameraPreset}
-        isTouchMode={viewport.isTouchDevice}
-        isCompactLandscape={isCompactLandscape}
-        canFullscreen={canFullscreen}
-        isFullscreen={isFullscreen}
-        onMoveInput={handleMoveInput}
-        onPrimaryAction={handlePrimaryAction}
-        onTossSnack={handleTossSnack}
-        onDash={handleDash}
-        onCallNaruto={handleCallNaruto}
-        onCycleCamera={handleCycleCamera}
-        onToggleFullscreen={handleToggleFullscreen}
-        onToggleMute={handleToggleMute}
-        onToggleMusic={handleToggleMusic}
-        onTogglePause={handleTogglePause}
-      />
+        {/* Semantic HUD Overlay */}
+        <GameHUD
+          hud={hud}
+          muted={muted}
+          musicEnabled={musicEnabled}
+          cameraPreset={cameraPreset}
+          isTouchMode={viewport.isTouchDevice}
+          isCompactLandscape={isCompactLandscape}
+          isVirtualLandscape={isVirtualLandscape}
+          canFullscreen={canFullscreen}
+          isFullscreen={isFullscreenDisplay}
+          onMoveInput={handleMoveInput}
+          onPrimaryAction={handlePrimaryAction}
+          onTossSnack={handleTossSnack}
+          onDash={handleDash}
+          onCallNaruto={handleCallNaruto}
+          onCycleCamera={handleCycleCamera}
+          onToggleFullscreen={handleToggleFullscreen}
+          onToggleMute={handleToggleMute}
+          onToggleMusic={handleToggleMusic}
+          onTogglePause={handleTogglePause}
+        />
 
-      {/* Title, Pause & End-of-Round Modals */}
-      <TitleModal
-        hud={hud}
-        selectedMode={selectedMode}
-        narutoMode={narutoMode}
-        isCompactLandscape={isCompactLandscape}
-        onSelectMode={setSelectedMode}
-        onToggleNarutoMode={handleToggleNarutoMode}
-        onStart={handleStart}
-        onResume={handleTogglePause}
-        onReturnToTitle={handleReturnToTitle}
-      />
+        {/* Title, Pause & End-of-Round Modals */}
+        <TitleModal
+          hud={hud}
+          selectedMode={selectedMode}
+          narutoMode={narutoMode}
+          isCompactLandscape={isCompactLandscape}
+          onSelectMode={setSelectedMode}
+          onToggleNarutoMode={handleToggleNarutoMode}
+          onStart={handleStart}
+          onResume={handleTogglePause}
+          onReturnToTitle={handleReturnToTitle}
+        />
+      </main>
 
-      {/* Forced Landscape Gate when phone is held vertically */}
+      {/* Forced Landscape Gate rendered outside rotated container */}
       <OrientationGate
         visible={requiresLandscapeRotation}
         onRequestLandscape={requestLandscapeLock}
       />
-    </main>
+    </>
   );
 }

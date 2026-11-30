@@ -39,10 +39,10 @@ export const TitleModal: React.FC<TitleModalProps> = ({
   if (hud.phase === 'playing') return null;
 
   const safeOverlayStyle: React.CSSProperties = {
-    paddingTop: 'max(0.75rem, env(safe-area-inset-top))',
-    paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))',
-    paddingLeft: 'max(0.85rem, env(safe-area-inset-left))',
-    paddingRight: 'max(0.85rem, env(safe-area-inset-right))',
+    paddingTop: 'max(0.75rem, var(--safe-top))',
+    paddingBottom: 'max(0.75rem, var(--safe-bottom))',
+    paddingLeft: 'max(0.85rem, var(--safe-left))',
+    paddingRight: 'max(0.85rem, var(--safe-right))',
   };
 
   // Pause overlay
